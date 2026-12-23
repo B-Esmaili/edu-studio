@@ -25,49 +25,49 @@ const inFolder = (folder: string): PathTest => (p) => p === folder || p.startsWi
 const ZONES: ZoneRule[] = [
 	{ name: 'core/util', test: inFolder('core/util'), packages: [], internal: ['core/util'] },
 	{ name: 'core/ir', test: inFolder('core/ir'), packages: ['zod'], internal: ['core/ir', 'core/util'] },
-	{ name: 'core/expr', test: inFolder('core/expr'), packages: [], internal: ['core/ir', 'core/util'] },
+	{ name: 'core/expr', test: inFolder('core/expr'), packages: [], internal: ['core/expr', 'core/ir', 'core/util'] },
 	{
 		name: 'core/geometry',
 		test: inFolder('core/geometry'),
 		packages: ['earcut'],
-		internal: ['core/ir', 'core/util']
+		internal: ['core/geometry', 'core/ir', 'core/util']
 	},
 	{
 		name: 'core/text',
 		test: inFolder('core/text'),
 		packages: ['bidi-js', 'harfbuzzjs', 'linebreak'],
-		internal: ['core/ir', 'core/util']
+		internal: ['core/text', 'core/ir', 'core/util']
 	},
 	{
 		name: 'core/math',
 		test: inFolder('core/math'),
 		packages: ['mathjax-full', '@mathjax/src'],
-		internal: ['core/ir', 'core/util', 'core/text']
+		internal: ['core/math', 'core/ir', 'core/util', 'core/text']
 	},
 	{
 		name: 'core/animation',
 		test: inFolder('core/animation'),
 		packages: [],
-		internal: ['core/ir', 'core/expr', 'core/util']
+		internal: ['core/animation', 'core/ir', 'core/expr', 'core/util']
 	},
 	{
 		name: 'core/simulation',
 		test: inFolder('core/simulation'),
 		packages: [],
-		internal: ['core/ir', 'core/util']
+		internal: ['core/simulation', 'core/ir', 'core/util']
 	},
 	{ name: 'core/scene', test: inFolder('core/scene'), packages: [], internal: ['core'] },
 	{
 		name: 'core/module',
 		test: inFolder('core/module'),
 		packages: ['zod'],
-		internal: ['core/ir', 'core/scene', 'core/util']
+		internal: ['core/module', 'core/ir', 'core/scene', 'core/util']
 	},
 	{ name: 'core/i18n', test: inFolder('core/i18n'), packages: [], internal: ['core/i18n', 'core/util'] },
-	{ name: 'core/export', test: inFolder('core/export'), packages: [], internal: ['core/ir', 'core/util'] },
+	{ name: 'core/export', test: inFolder('core/export'), packages: [], internal: ['core/export', 'core/ir', 'core/util'] },
 	// New core services start strict. Widen the rules only with an ADR.
 	{ name: 'core (unlisted)', test: inFolder('core'), packages: [], internal: ['core'] },
-	{ name: 'modules', test: inFolder('modules'), packages: [], internal: ['core'] },
+	{ name: 'modules', test: inFolder('modules'), packages: [], internal: ['modules', 'core'] },
 	{
 		name: 'render',
 		test: inFolder('render'),
@@ -242,6 +242,18 @@ describe('layer boundaries (docs section 5.1)', () => {
 	it('handles #lib internal imports against the zone rules', () => {
 		expect(checkSource('core/expr/ok.ts', `import type { Vec3 } from '#lib/core/ir/ids.ts';`)).toEqual([]);
 		expect(checkSource('core/animation/bad.ts', `import { layoutText } from '#lib/core/text/layout.ts';`)).toHaveLength(1);
+	});
+
+	it('keeps the expression engine and validation in their layers', () => {
+		// core/expr may use core/ir and core/util, nothing else.
+		expect(checkSource('core/expr/ok.ts', `import { createDiagnostic } from '../ir/diagnostics.ts';`)).toEqual([]);
+		expect(checkSource('core/expr/bad.ts', `import { validateDocument } from '../scene/validate.ts';`)).toHaveLength(1);
+		expect(checkSource('core/expr/bad.ts', `import { z } from 'zod';`)).toHaveLength(1);
+		// core/scene may import other core services, but not packages directly.
+		expect(checkSource('core/scene/ok.ts', `import { evaluateExpression } from '../expr/evaluate.ts';`)).toEqual([]);
+		expect(checkSource('core/scene/ok.ts', `import { SceneDocumentSchema } from '../ir/schema.ts';`)).toEqual([]);
+		expect(checkSource('core/scene/bad.ts', `import { z } from 'zod';`)).toHaveLength(1);
+		expect(checkSource('core/scene/bad.ts', `import * as THREE from 'three';`)).toHaveLength(1);
 	});
 
 	it('confines the legacy spike folder to itself', () => {

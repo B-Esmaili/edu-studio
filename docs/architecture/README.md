@@ -471,7 +471,7 @@ src/lib/
   core/
     ir/            types.ts, schema.ts, ids.ts, version.ts, migrate.ts, patch.ts, diagnostics.ts
     util/          vec.ts, mat4.ts, color.ts, prng.ts, hash.ts, errors.ts
-    expr/          parser.ts, ast.ts, evaluate.ts, builtins.ts
+    expr/          lexer.ts, parser.ts, ast.ts, typecheck.ts, evaluate.ts, builtins.ts, index.ts
     geometry/      spec.ts, build.ts, primitives/, compose/, tessellate.ts, cache.ts
     text/          style.ts, itemize.ts, bidi.ts, shape.ts, linebreak.ts, layout.ts,
                    fonts/registry.ts, fonts/loaders/browser.ts, cache.ts
@@ -479,7 +479,7 @@ src/lib/
     animation/     compile.ts, tracks.ts, easing.ts, interpolate.ts, reveal.ts
     simulation/    step.ts, checkpoint.ts, registry.ts
     interaction/   params.ts, actions.ts
-    scene/         compile.ts, evaluate.ts, runtime.ts, frame.ts, budgets.ts
+    scene/         validate.ts, compile.ts, evaluate.ts, runtime.ts, frame.ts, budgets.ts
     module/        sdk.ts, registry.ts, semver.ts
     i18n/          locale.ts, catalog.ts, format.ts, t.ts
     export/        preflight.ts, frames.ts (pure timing logic only)
@@ -604,6 +604,7 @@ Expression language (implemented in `core/expr`, never `eval`/`Function`):
 Rules:
 
 - Parsing at compile time. Errors are diagnostics with column numbers (`EXPR_SYNTAX`), not runtime exceptions.
+- Precedence (high to low): `^` (right-associative, binds tighter than unary minus: `-2^2 = -(2^2)`), unary `- !`, `* / %`, `+ -`, comparisons, `== !=`, `&&`, `||`, `?:` (right-associative). String literals that match the color pattern type as `color`; `log` and `ln` are both the natural logarithm; `noise(seed, x)` is smooth 1D value noise in `[0, 1)`.
 - Limits: max 256 AST nodes per expression, max 3 s compile budget, no loops, no user-defined functions, no string operations except display text interpolation in `text` fields via `{expr}` placeholders (`core/expr/template.ts`).
 - Type checking at compile time: expression result must match the property type (number vs vec3 vs bool vs color). A mismatch is `EXPR_TYPE`.
 - Domain modules register pure functions into the expression function table (`math.dot`, `math.cross`). Namespaced names need a `math.` prefix in `$expr`, short aliases are allowed for the functions listed above.
@@ -3159,7 +3160,7 @@ Every task below has a unique ID, a phase, dependencies and a size (S ≤ 0.5 da
 | Prerequisites | IR-001, IR-002, SDK-001 skeleton. |
 | Dependencies | IR-001, IR-002, SDK-001. |
 | Implementation | 1. Collect checks: schema (IR-001), unique/invalid IDs, references (parents, refs, targets), tree cycles, module requirements via registry, node types and props via `NodeTypeDef.schema`, expression syntax/type, animation targets/paths (against core paths + `animatable`), `$sim` outputs, duplicate definitions, budgets. 2. Sort diagnostics deterministically (path, code). 3. Add `suggestion` for common fixes (did-you-mean for type ids). 4. Test every family with a fixture. |
-| Expected output | `core/ir/validate.ts`, fixtures per diagnostic code, localized message keys. |
+| Expected output | `core/scene/validate.ts`, fixtures per diagnostic code, localized message keys. (Moved from `core/ir` because validation needs `core/expr` and the registry interface; `core/ir` may not import other core services.) |
 | Acceptance criteria | Each documented code is produced by at least one fixture; validator never throws on malformed JSON; `ok=false` exactly when an error exists. |
 | Required tests | Table-driven fixtures, snapshot of diagnostic ordering, test that every code has en/fa messages (TEST-004). |
 | Complexity | M (2 days). |
