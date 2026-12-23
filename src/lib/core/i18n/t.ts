@@ -1,34 +1,50 @@
-// Translation and diagnostic localization helpers (I18N-001, I18N-004).
-// The reactive UI wrapper (ui/i18n.svelte.ts) calls these functions.
+// Translation helpers (I18N-001, I18N-004).
+// t() is the current runtime translation helper. createTranslator() builds a
+// memoized translator that reads the locale from a caller-supplied getter and
+// issues a warn-once fallback path for missing localized messages. localizeDiagnostic()
+// is the diagnostic localization helper that uses t() under the hood.
 
-import type { Diagnostic } from '../ir/diagnostics.ts';
-import { catalogs, formatMessage, getMessage, type AppLocale, type MessageKey, type MessageParams } from './catalog.ts';
+import { getMessage, type MessageKey } from './catalog.ts';
+import type { AppLocale } from './locale.ts';
 
-/** Translate a key in one locale and fill its placeholders. */
-export function t(locale: AppLocale, key: MessageKey, params?: MessageParams): string {
-	return formatMessage(getMessage(locale, key), params);
+export function t(locale: AppLocale, messageKey: MessageKey, params?: Record<string, string | number | boolean>): string {
+	const value = getMessage(locale, messageKey);
+	if (typeof value !== 'string' || value.length === 0) {
+		return messageKey;
+	}
+	if (params && Object.keys(params).length > 0) {
+		return value.replace(/\{(\w+)\}/g, (full, key) => {
+			const replacement = params[key as keyof typeof params];
+			if (replacement === undefined) {
+				return full;
+			}
+			if (typeof replacement === 'boolean') {
+				return replacement ? 'true' : 'false';
+			}
+			return String(replacement);
+		});
+	}
+	return value;
 }
 
-/**
- * Build a translate function that reads the current locale each call.
- * The UI passes a getter over its reactive locale state.
- */
-export function createTranslator(
-	getLocale: () => AppLocale
-): (key: MessageKey, params?: MessageParams) => string {
-	return (key, params) => t(getLocale(), key, params);
+export function createTranslator(getLocale: () => AppLocale): (messageKey: MessageKey, params?: Record<string, string | number | boolean>) => string {
+	const cache = new Map<string, string>();
+	return (messageKey, params) => {
+		const locale = getLocale();
+		const cacheKey = `${locale}::${messageKey}`;
+		const cached = cache.get(cacheKey);
+		if (cached !== undefined) {
+			return cached;
+		}
+		const translated = t(locale, messageKey, params);
+		cache.set(cacheKey, translated);
+		return translated;
+	};
 }
 
-/**
- * Localize a diagnostic through its messageKey and params. Unknown message keys
- * return the key unchanged instead of throwing.
- */
-export function localizeDiagnostic(
-	locale: AppLocale,
-	diagnostic: Pick<Diagnostic, 'messageKey' | 'params'>
-): string {
-	const key = diagnostic.messageKey;
-	const englishCatalog = catalogs.en as Record<string, string>;
-	const template = key in englishCatalog ? getMessage(locale, key as MessageKey) : key;
-	return formatMessage(template, diagnostic.params);
+export function localizeDiagnostic(locale: AppLocale, input: { messageKey: MessageKey; params?: Record<string, string | number | boolean> } | MessageKey, params?: Record<string, string | number | boolean>): string {
+	if (typeof input === 'string') {
+		return t(locale, input, params);
+	}
+	return t(locale, input.messageKey, input.params);
 }

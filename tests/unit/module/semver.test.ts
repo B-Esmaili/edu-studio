@@ -36,7 +36,7 @@ describe('parseRange', () => {
 		expect(parseRange('^1.2.3')).toMatchObject({ kind: 'caret', version: { major: 1, minor: 2, patch: 3 } });
 			 		expect(parseRange('>=1.2.3')).toMatchObject({ kind: 'gte', version: { major: 1, minor: 2, patch: 3 } });
 			expect(parseRange(' 1.2.3 ')).toMatchObject({ kind: 'exact', version: { major: 1, minor: 2, patch: 3 } });
-			expect(parseRange('  >=  1.2.3   ')).toBeNull();
+			expect(parseRange(' >= 1.2.3 ')).toMatchObject({ kind: 'gte', version: { major: 1, minor: 2, patch: 3 } });
 			expect(parseRange('1.2')).toBeNull();
 			expect(parseRange('1.2.x')).toBeNull();
 		expect(parseRange(' 1.2.3 ')).toMatchObject({ kind: 'exact', version: { major: 1, minor: 2, patch: 3 } });

@@ -704,12 +704,13 @@ describe('capability descriptor (IR-007)', () => {
 });
 
 describe('registry implementing ValidationRegistry', () => {
-	it('validates the rotation fixture with a real registry', () => {
-		const registry = createRegistry([coreModule(), mathModule()], ENV);
-		const result = validateDocument(rotationDoc(), { registry });
-		expect(result.issues).toEqual([]);
-		expect(result.ok).toBe(true);
-	});
+			it('validates the rotation fixture with a real registry', () => {
+			const registry = createRegistry([coreModule(), mathModule()], ENV);
+			const result = validateDocument(rotationDoc(), { registry });
+			expect(result.issues).toEqual([]);
+			expect(result.ok).toBe(true);
+		});
+		// Registration does not leak registry internals into the validator.
 
 	it('surfaces missing modules from resolve during validation', () => {
 		const registry = createRegistry([coreModule(), mathModule()], ENV);

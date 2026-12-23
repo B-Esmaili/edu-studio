@@ -42,14 +42,15 @@ export function compareSemVer(a: SemVer, b: SemVer): number {
 
 export function parseRange(input: string): VersionRange | null {
 	const text = input.trim();
+	if (text.length === 0) return null;
 	let kind: RangeKind;
 	let body: string;
 	if (text.startsWith('^')) {
 		kind = 'caret';
-		body = text.slice(1);
+		body = text.slice(1).trim();
 	} else if (text.startsWith('>=')) {
 		kind = 'gte';
-		body = text.slice(2);
+		body = text.slice(2).trim();
 	} else {
 		kind = 'exact';
 		body = text;

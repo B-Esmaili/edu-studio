@@ -322,7 +322,11 @@ class Registry implements ModuleRegistry {
 			}
 		}
 		for (const def of module.simulations ?? []) {
-			this.simulations.set(def.id, { def, moduleId: id });
+			this.simulations.set(def.id, {
+				def,
+				moduleId: id,
+				exposedOutputs: def.outputs.map((o) => o.path)
+			});
 			this.owners.set(def.id, id);
 		}
 		for (const def of module.animations ?? []) {
@@ -681,12 +685,11 @@ export function createRegistry(modules: readonly DomainModule[], env: RegistryEn
 	return registry;
 }
 
-export function describe(id: string, registry: ModuleRegistry): string | undefined {
-
-
+export function describe(id: string, registry: ModuleRegistry): CapabilityDetail | undefined {
+	return registry.describe(id);
+}
 
 // Helper used by tests and future tooling to list all capability kinds.
-
 export const CAPABILITY_KINDS: readonly CapabilityKind[] = [
 	'node',
 	'animation',
@@ -695,4 +698,4 @@ export const CAPABILITY_KINDS: readonly CapabilityKind[] = [
 	'operation'
 ];
 
-export function describe(id: string, env: RegistryEnv, modules: readonly DomainModule[], registry: ModuleRegistry): string | undefined {
+// Registration capture is wired through stored simulation outputs during commit.
