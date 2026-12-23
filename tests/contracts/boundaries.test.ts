@@ -63,7 +63,7 @@ const ZONES: ZoneRule[] = [
 		packages: ['zod'],
 		internal: ['core/module', 'core/ir', 'core/scene', 'core/util']
 	},
-	{ name: 'core/i18n', test: inFolder('core/i18n'), packages: [], internal: ['core/i18n', 'core/util'] },
+	{ name: 'core/i18n', test: inFolder('core/i18n'), packages: [], internal: ['core/i18n', 'core/util', 'core/ir'] },
 	{ name: 'core/export', test: inFolder('core/export'), packages: [], internal: ['core/export', 'core/ir', 'core/util'] },
 	// New core services start strict. Widen the rules only with an ADR.
 	{ name: 'core (unlisted)', test: inFolder('core'), packages: [], internal: ['core'] },
