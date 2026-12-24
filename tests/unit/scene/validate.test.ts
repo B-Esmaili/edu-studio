@@ -856,3 +856,152 @@ describe('validateDocument - budgets, ordering and ok flag', () => {
 		expect(errorResult.ok).toBe(false);
 	});
 });
+
+describe('validateDocument - expression references and cycles (EXPR-003)', () => {
+	it('checks self references against the current node', () => {
+		const ok = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'self.props.end[0] / 3' };
+			doc.nodes[1].transform = { position: { $expr: 'self.transform.position + vec(0, 1, 0)' } };
+			doc.nodes[2].opacity = { $expr: 'clamp(self.props.box.anchor[0], 0, 1)' };
+		});
+		expect(ok.issues).toEqual([]);
+
+		const unknown = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'self.bogus' };
+		});
+		const unknownIssue = find(unknown, 'EXPR_UNKNOWN_REF');
+		expect(unknownIssue?.params).toEqual({ name: 'self.bogus' });
+		expect(unknownIssue?.path).toBe('nodes/1/opacity');
+
+		const wrongType = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'self.material.color' };
+		});
+		const typeIssue = find(wrongType, 'EXPR_TYPE');
+		expect(typeIssue?.params).toMatchObject({ actual: 'color', expected: 'number' });
+
+		// Outside a node binding there is no self.
+		const geometry = run((doc) => {
+			doc.definitions.geometries = {
+				surface: {
+					kind: 'parametricSurface',
+					params: { position: { $expr: 'self.props.x' } }
+				}
+			};
+		});
+		const geometryIssue = find(geometry, 'EXPR_UNKNOWN_REF');
+		expect(geometryIssue?.params).toEqual({ name: 'self.props.x' });
+		expect(geometryIssue?.path).toBe('definitions/geometries/surface/params/position');
+	});
+
+	it('checks node[id] references for existence, path and type', () => {
+		const ok = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'node["axes"].transform.position[0] * 0 + 0.5' };
+			doc.nodes[1].transform = { scale: { $expr: 'node["axes"].transform.position[0] + 1' } };
+			doc.nodes[2].transform = { position: { $expr: 'node["vec-a"].transform.position' } };
+			doc.nodes[2].opacity = { $expr: 'node["vec-a"].props.end[1] / 3' };
+		});
+		expect(ok.issues).toEqual([]);
+
+		const unknownNode = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'node["ghost"].opacity' };
+		});
+		const missing = find(unknownNode, 'EXPR_UNKNOWN_REF');
+		expect(missing?.params).toEqual({ name: 'node.ghost' });
+		expect(missing?.path).toBe('nodes/1/opacity');
+
+		const unknownPath = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'node["vec-a"].bogus' };
+		});
+		expect(find(unknownPath, 'EXPR_UNKNOWN_REF')?.params).toEqual({ name: 'node.vec-a.bogus' });
+
+		const typeMismatch = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'node["vec-a"].visible' };
+		});
+		const typeIssue = find(typeMismatch, 'EXPR_TYPE');
+		expect(typeIssue?.params).toMatchObject({ actual: 'boolean', expected: 'number' });
+
+		const dynamicId = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'node[parameter.x].opacity' };
+		});
+		expect(find(dynamicId, 'EXPR_UNKNOWN_REF')?.params).toEqual({ name: 'node[...]' });
+	});
+
+	it('checks sim[id] references against simulations and declared outputs', () => {
+		const registry = makeRegistry({
+			getSimulationType: (id) =>
+				id === 'core.particles'
+					? {
+							outputs: [
+								{ path: 'body.position', type: 'vec3', summary: 'Position' },
+								{ path: 'energy', type: 'number', summary: 'Energy' }
+							]
+						}
+					: undefined
+		});
+		const ok = run((doc) => {
+			doc.simulations = [{ id: 'sim1', type: 'core.particles' }];
+			doc.nodes[1].transform = { position: { $expr: 'sim["sim1"].body.position' } };
+			doc.nodes[1].opacity = { $expr: 'clamp(sim["sim1"].energy, 0, 1)' };
+			doc.nodes[2].opacity = { $expr: 'sim["sim1"].body.position[1] / 2' };
+		}, { registry });
+		expect(ok.issues).toEqual([]);
+
+		const unknownSim = run((doc) => {
+			doc.simulations = [{ id: 'sim1', type: 'core.particles' }];
+			doc.nodes[1].opacity = { $expr: 'sim["ghost"].energy' };
+		}, { registry });
+		const missing = find(unknownSim, 'EXPR_UNKNOWN_REF');
+		expect(missing?.params).toEqual({ name: 'sim.ghost' });
+		expect(missing?.path).toBe('nodes/1/opacity');
+
+		const unknownOutput = run((doc) => {
+			doc.simulations = [{ id: 'sim1', type: 'core.particles' }];
+			doc.nodes[1].opacity = { $expr: 'sim["sim1"].other.x' };
+		}, { registry });
+		const outputIssue = find(unknownOutput, 'SIM_OUTPUT_UNKNOWN');
+		expect(outputIssue?.params).toEqual({ id: 'sim1', path: 'other.x' });
+		expect(outputIssue?.path).toBe('nodes/1/opacity');
+
+		// Without declared outputs, only the output path syntax is checked.
+		const syntaxOnly = run((doc) => {
+			doc.simulations = [{ id: 'sim1', type: 'core.particles' }];
+			doc.nodes[1].opacity = { $expr: 'sim["sim1"].body.position[0]' };
+		});
+		expect(syntaxOnly.issues).toEqual([]);
+
+		const badSyntax = run((doc) => {
+			doc.simulations = [{ id: 'sim1', type: 'core.particles' }];
+			doc.nodes[1].opacity = { $expr: 'sim["sim1"]["not a path"]' };
+		});
+		expect(find(badSyntax, 'SIM_OUTPUT_UNKNOWN')?.params).toEqual({
+			id: 'sim1',
+			path: 'not a path'
+		});
+	});
+
+	it('detects self and cross-node expression cycles with EXPR_CYCLE', () => {
+		const selfLoop = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'node["vec-a"].opacity * 0.5' };
+		});
+		const selfIssue = find(selfLoop, 'EXPR_CYCLE');
+		expect(selfIssue?.params).toEqual({ cycle: 'vec-a -> vec-a' });
+		expect(selfIssue?.path).toBe('nodes/1');
+		expect(selfIssue?.nodeId).toBe('vec-a');
+		expect(selfLoop.ok).toBe(false);
+
+		const mutual = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'node["title"].opacity' };
+			doc.nodes[2].opacity = { $expr: 'node["vec-a"].opacity' };
+		});
+		const cycles = mutual.issues.filter((issue) => issue.code === 'EXPR_CYCLE');
+		expect(cycles).toHaveLength(1);
+		expect(cycles[0]?.params).toEqual({ cycle: 'vec-a -> title -> vec-a' });
+		expect(cycles[0]?.path).toBe('nodes/1');
+
+		const acyclic = run((doc) => {
+			doc.nodes[1].opacity = { $expr: 'node["title"].opacity * 0.5' };
+			doc.nodes[2].opacity = { $expr: 'node["axes"].transform.position[0] * 0 + 1' };
+		});
+		expect(acyclic.issues).toEqual([]);
+	});
+});

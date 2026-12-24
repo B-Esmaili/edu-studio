@@ -32,7 +32,11 @@ import type {
 	Transform
 } from '../ir/types.ts';
 import { CURRENT_IR_VERSION, SCENE_FORMAT } from '../ir/version.ts';
-import { compileExpression, parameterExprType } from '../expr/index.ts';
+import {
+	collectExpressionReferences,
+	compileExpression,
+	parameterExprType
+} from '../expr/index.ts';
 import type { ExprType, FunctionSignature } from '../expr/types.ts';
 
 // ---------------------------------------------------------------------------
@@ -62,6 +66,8 @@ export interface ValidationNodeType {
 
 export interface ValidationSimulationOutput {
 	path: string;
+	/** Value type of the output, e.g. "number" or "vec3". */
+	type?: string;
 }
 
 export interface ValidationSimulationType {
@@ -102,6 +108,13 @@ export const CORE_ANIMATABLE_PATHS: readonly string[] = [
 const CORE_ANIMATABLE = new Set(CORE_ANIMATABLE_PATHS);
 
 const SIM_OUTPUT_PATH_RE = /^[A-Za-z_][A-Za-z0-9_]*(\[\d+\])?(\.[A-Za-z_][A-Za-z0-9_]*(\[\d+\])?)*$/;
+
+const SIM_OUTPUT_TYPES: Readonly<Record<string, ExprType>> = {
+	number: 'number',
+	vec3: 'vec3',
+	boolean: 'boolean',
+	string: 'string'
+};
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -181,6 +194,11 @@ interface CheckContext {
 	issues: Diagnostic[];
 	parameterTypes: Record<string, ExprType>;
 	sims: Map<string, SimulationSpec>;
+	nodeById: Map<string, { node: SceneNode; path: string }>;
+	/** Node id whose binding is being checked; undefined outside nodes. */
+	ownerNodeId?: string;
+	/** Expression reference edges between nodes, for EXPR_CYCLE. */
+	nodeDeps: Map<string, Set<string>>;
 }
 
 function report(ctx: CheckContext, code: DiagnosticCode, fields: FieldOptions = {}): void {
@@ -195,6 +213,52 @@ function report(ctx: CheckContext, code: DiagnosticCode, fields: FieldOptions = 
 	ctx.issues.push(diagnostic);
 }
 
+/** Readable paths of a node, used by self.<path> and node[id].<path> reads. */
+function nodeRefPathType(path: string): ExprType | undefined {
+	switch (path) {
+		case 'id':
+		case 'type':
+		case 'space':
+			return 'string';
+		case 'opacity':
+		case 'material.opacity':
+			return 'number';
+		case 'visible':
+			return 'boolean';
+		case 'transform.position':
+		case 'transform.rotation':
+			return 'vec3';
+		case 'material.color':
+			return 'color';
+		case 'transform.scale':
+		case 'transform':
+		case 'material':
+		case 'props':
+			return 'unknown';
+		default:
+			return path.startsWith('props.') ? 'unknown' : undefined;
+	}
+}
+
+/** Type of a simulation output path read through sim[id].<path>. */
+function simOutputPathType(ctx: CheckContext, simId: string, outputPath: string): ExprType | undefined {
+	const simulation = ctx.sims.get(simId);
+	if (!simulation || !outputPath) return undefined;
+	const simType = ctx.registry?.getSimulationType?.(simulation.type);
+	if (simType?.outputs) {
+		for (const output of simType.outputs) {
+			const base = typeof output === 'string' ? output : output.path;
+			if (outputPath === base) {
+				if (typeof output === 'string' || output.type === undefined) return 'unknown';
+				return SIM_OUTPUT_TYPES[output.type] ?? 'unknown';
+			}
+			if (outputPath.startsWith(`${base}.`) || outputPath.startsWith(`${base}[`)) return 'unknown';
+		}
+		return undefined;
+	}
+	return SIM_OUTPUT_PATH_RE.test(outputPath) ? 'unknown' : undefined;
+}
+
 function checkExpression(
 	ctx: CheckContext,
 	source: string,
@@ -202,14 +266,31 @@ function checkExpression(
 	expected?: ExprType | readonly ExprType[],
 	variables?: Record<string, ExprType>
 ): void {
+	const owner = ctx.ownerNodeId;
 	const compiled = compileExpression(source, {
 		path,
 		...(expected !== undefined ? { expected } : {}),
 		parameters: ctx.parameterTypes,
 		...(variables !== undefined ? { variables } : {}),
-		functionLookup: (name) => ctx.registry?.getExpressionFunction?.(name)
+		functionLookup: (name) => ctx.registry?.getExpressionFunction?.(name),
+		selfLookup: (refPath) => (owner === undefined ? undefined : nodeRefPathType(refPath)),
+		nodeExists: (id) => ctx.nodeById.has(id),
+		nodePathType: (_id, refPath) => nodeRefPathType(refPath),
+		simExists: (id) => ctx.sims.has(id),
+		simPathType: (id, refPath) => simOutputPathType(ctx, id, refPath)
 	});
 	ctx.issues.push(...compiled.issues);
+	if (compiled.ast !== null && owner !== undefined) {
+		const references = collectExpressionReferences(compiled.ast);
+		if (references.nodes.length > 0) {
+			let deps = ctx.nodeDeps.get(owner);
+			if (!deps) {
+				deps = new Set<string>();
+				ctx.nodeDeps.set(owner, deps);
+			}
+			for (const id of references.nodes) deps.add(id);
+		}
+	}
 }
 
 function checkSimRef(ctx: CheckContext, simId: string, outputPath: string, path: string): void {
@@ -406,12 +487,15 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 		if (!sims.has(simulation.id)) sims.set(simulation.id, simulation);
 	});
 
+	const nodeById = new Map<string, { node: SceneNode; path: string }>();
 	const ctx: CheckContext = {
 		doc,
 		registry,
 		issues: [],
 		parameterTypes,
-		sims
+		sims,
+		nodeById,
+		nodeDeps: new Map()
 	};
 
 	// --- IDs and node tree ------------------------------------------------
@@ -430,7 +514,6 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 	};
 
 	const nodeEntries: { node: SceneNode; path: string }[] = [];
-	const nodeById = new Map<string, { node: SceneNode; path: string }>();
 	const paramIds = new Set<string>();
 	const animationIds = new Set<string>();
 	const timelineGroupIds = new Set<string>();
@@ -550,6 +633,7 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 
 	// --- Nodes: bindings, node types and props -----------------------------
 	for (const { node, path } of nodeEntries) {
+		ctx.ownerNodeId = node.id;
 		const nodeType = registry?.getNodeType(node.type);
 		if (registry && !nodeType) {
 			const suggestion =
@@ -604,6 +688,43 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 			walkBindings(ctx, node.material.opacity, `${path}/material/opacity`, 'number');
 		}
 		walkBindings(ctx, node.props, `${path}/props`);
+	}
+	ctx.ownerNodeId = undefined;
+
+	// --- Expression reference cycles (EXPR_CYCLE) --------------------------
+	const nodeState = new Map<string, 0 | 1 | 2>();
+	const visitStack: string[] = [];
+	const reportedCycles = new Set<string>();
+	const visitNodeDeps = (id: string): void => {
+		nodeState.set(id, 1);
+		visitStack.push(id);
+		for (const dep of ctx.nodeDeps.get(id) ?? []) {
+			if (!ctx.nodeById.has(dep)) continue;
+			const state = nodeState.get(dep) ?? 0;
+			if (state === 1) {
+				const startIndex = visitStack.indexOf(dep);
+				const cycleNodes = [...visitStack.slice(startIndex), dep];
+				const cycle = cycleNodes.join(' -> ');
+				if (!reportedCycles.has(cycle)) {
+					reportedCycles.add(cycle);
+					const firstId = cycleNodes[0]!;
+					const firstEntry = ctx.nodeById.get(firstId);
+					report(ctx, 'EXPR_CYCLE', {
+						...(firstEntry ? { path: firstEntry.path } : {}),
+						nodeId: firstId,
+						params: { cycle },
+						hint: `Node "${firstId}" depends on itself through expression references.`
+					});
+				}
+			} else if (state === 0) {
+				visitNodeDeps(dep);
+			}
+		}
+		visitStack.pop();
+		nodeState.set(id, 2);
+	};
+	for (const { node } of nodeEntries) {
+		if ((nodeState.get(node.id) ?? 0) === 0) visitNodeDeps(node.id);
 	}
 
 	// --- Animations --------------------------------------------------------

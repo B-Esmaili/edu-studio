@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	checkExpression,
+	collectExpressionReferences,
 	compileExpression,
 	evaluateExpression,
 	parseExpression,
@@ -91,7 +92,7 @@ describe('type checker', () => {
 			expected: 'vec3'
 		});
 
-		// Unknown results are accepted for typed slots until EXPR-003.
+		// Without node lookup options, node props stay unknown and are accepted.
 		expect(issuesOf('node["vec-a"].props.end', options)).toEqual([]);
 	});
 
@@ -305,5 +306,134 @@ describe('evaluator', () => {
 		const elapsed = performance.now() - start;
 		expect(Number.isFinite(checksum)).toBe(true);
 		expect(elapsed).toBeLessThan(500);
+	});
+});
+
+describe('references (EXPR-003)', () => {
+	const selfLookup = (path: string): ExprType | undefined => {
+		switch (path) {
+			case 'opacity':
+			case 'material.opacity':
+				return 'number';
+			case 'props.end':
+				return 'vec3';
+			case 'transform.position':
+				return 'vec3';
+			case 'props':
+				return 'unknown';
+			default:
+				return undefined;
+		}
+	};
+
+	const nodeOptions = {
+		nodeExists: (id: string) => id === 'vec-a' || id === 'axes',
+		nodePathType: (_id: string, path: string): ExprType | undefined => {
+			if (path === 'opacity') return 'number';
+			if (path === 'visible') return 'boolean';
+			if (path === 'transform.position') return 'vec3';
+			if (path === 'props' || path.startsWith('props.')) return 'unknown';
+			return undefined;
+		}
+	};
+
+	const simOptions = {
+		simExists: (id: string) => id === 'sim1',
+		simPathType: (_id: string, path: string): ExprType | undefined => {
+			if (path === 'body.position') return 'vec3';
+			if (path === 'energy') return 'number';
+			return undefined;
+		}
+	};
+
+	it('types self paths and rejects unknown self paths', () => {
+		expect(typeOf('self.opacity * 2', { selfLookup })).toBe('number');
+		expect(typeOf('self.props.end', { selfLookup })).toBe('vec3');
+		expect(typeOf('self.props.end[1]', { selfLookup })).toBe('number');
+		expect(typeOf('self.transform.position[0]', { selfLookup })).toBe('number');
+		expect(typeOf('self.anything')).toBe('unknown');
+
+		const unknown = issuesOf('self.missing', { selfLookup });
+		expect(unknown).toHaveLength(1);
+		expect(unknown[0]?.code).toBe('EXPR_UNKNOWN_REF');
+		expect(unknown[0]?.params?.name).toBe('self.missing');
+
+		const propertyOnScalar = issuesOf('self.opacity.x', { selfLookup });
+		expect(propertyOnScalar[0]?.code).toBe('EXPR_TYPE');
+	});
+
+	it('checks node[id] existence, paths and types', () => {
+		expect(typeOf('node["vec-a"].opacity + 1', nodeOptions)).toBe('number');
+		expect(typeOf('node["axes"].transform.position', nodeOptions)).toBe('vec3');
+		expect(typeOf('node["axes"].transform.position[0] + 1', nodeOptions)).toBe('number');
+		expect(typeOf('node.axes.opacity', nodeOptions)).toBe('number');
+		expect(typeOf('node["vec-a"].props.end[1]', nodeOptions)).toBe('unknown');
+		expect(typeOf('node["missing"].opacity')).toBe('unknown');
+
+		const unknownNode = issuesOf('node["ghost"].opacity', nodeOptions);
+		expect(unknownNode).toHaveLength(1);
+		expect(unknownNode[0]?.code).toBe('EXPR_UNKNOWN_REF');
+		expect(unknownNode[0]?.params?.name).toBe('node.ghost');
+
+		const unknownPath = issuesOf('node["vec-a"].bogus', nodeOptions);
+		expect(unknownPath[0]?.code).toBe('EXPR_UNKNOWN_REF');
+		expect(unknownPath[0]?.params?.name).toBe('node.vec-a.bogus');
+
+		const typeMismatch = issuesOf('node["vec-a"].visible + 1', nodeOptions);
+		expect(typeMismatch[0]?.code).toBe('EXPR_TYPE');
+
+		const dynamicId = issuesOf('node[id].opacity', nodeOptions);
+		expect(dynamicId[0]?.code).toBe('EXPR_UNKNOWN_REF');
+		expect(dynamicId[0]?.params?.name).toBe('node[...]');
+	});
+
+	it('checks sim[id] existence, outputs and types', () => {
+		expect(typeOf('sim["sim1"].body.position', simOptions)).toBe('vec3');
+		expect(typeOf('sim["sim1"].energy * 2', simOptions)).toBe('number');
+		expect(typeOf('sim["sim1"].body.position[1] + 1', simOptions)).toBe('number');
+		expect(typeOf('sim.sim1.energy', simOptions)).toBe('number');
+		expect(typeOf('sim["anything"].x')).toBe('unknown');
+
+		const unknownSim = issuesOf('sim["ghost"].energy', simOptions);
+		expect(unknownSim).toHaveLength(1);
+		expect(unknownSim[0]?.code).toBe('EXPR_UNKNOWN_REF');
+		expect(unknownSim[0]?.params?.name).toBe('sim.ghost');
+
+		const unknownOutput = issuesOf('sim["sim1"].other.x', simOptions);
+		expect(unknownOutput).toHaveLength(1);
+		expect(unknownOutput[0]?.code).toBe('SIM_OUTPUT_UNKNOWN');
+		expect(unknownOutput[0]?.params).toEqual({ id: 'sim1', path: 'other.x' });
+	});
+
+	it('collects node and simulation references for cycle checks', () => {
+		const parsed = parseExpression(
+			'node["a"].props.end[0] + node["b"].opacity + sim["s1"].body.x + self.opacity'
+		);
+		expect(parsed.issues).toEqual([]);
+		const references = collectExpressionReferences(parsed.ast!);
+		expect(references.nodes).toEqual(['a', 'b']);
+		expect(references.sims).toEqual(['s1']);
+		expect(references.usesSelf).toBe(true);
+
+		const dynamic = parseExpression('node[id].opacity');
+		expect(collectExpressionReferences(dynamic.ast!).nodes).toEqual([]);
+
+		const plain = parseExpression('parameter.a + time');
+		expect(collectExpressionReferences(plain.ast!)).toEqual({
+			nodes: [],
+			sims: [],
+			usesSelf: false
+		});
+	});
+
+	it('evaluates self, node and sim references', () => {
+		const env: EvalEnv = {
+			self: { props: { end: [1, 2, 3] }, opacity: 0.4 },
+			node: { axes: { visible: false, opacity: 1 } },
+			sim: { sim1: { body: { position: [4, 5, 6] } } }
+		};
+		expect(evalWith('self.props.end[1] + self.opacity', env)).toBeCloseTo(2.4, 10);
+		expect(evalWith('node["axes"].visible', env)).toBe(false);
+		expect(evalWith('sim["sim1"].body.position[2]', env)).toBe(6);
 	});
 });

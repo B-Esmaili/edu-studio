@@ -5,7 +5,7 @@
 import { createDiagnostic, type Diagnostic } from '../ir/diagnostics.ts';
 import type { ParameterDef } from '../ir/types.ts';
 import { COLOR_PATTERN } from '../ir/ids.ts';
-import type { AstNode } from './ast.ts';
+import { childNodes, type AstNode, type Identifier } from './ast.ts';
 import { BUILTIN_FUNCTIONS, EXPR_CONSTANTS } from './builtins.ts';
 import type { ExprType, FunctionSignature } from './types.ts';
 
@@ -22,6 +22,16 @@ export interface TypeCheckOptions {
 	functions?: Readonly<Record<string, FunctionSignature>>;
 	/** Registry lookup for namespaced module functions (e.g. "math.cross"). */
 	functionLookup?: (name: string) => FunctionSignature | undefined;
+	/** Resolve `self.<path>` for the current node. Missing = unchecked. */
+	selfLookup?: (path: string) => ExprType | undefined;
+	/** Whether a node id exists for `node[id]` reads. */
+	nodeExists?: (id: string) => boolean;
+	/** Type of a readable node path such as "opacity" or "props.end". */
+	nodePathType?: (id: string, path: string) => ExprType | undefined;
+	/** Whether a simulation id exists for `sim[id]` reads. */
+	simExists?: (id: string) => boolean;
+	/** Type of a simulation output path such as "body.position". */
+	simPathType?: (id: string, path: string) => ExprType | undefined;
 }
 
 export interface TypeCheckResult {
@@ -64,6 +74,99 @@ function describeArity(args: FunctionSignature['args']): string {
 	return `${args.min} to ${args.max} arguments`;
 }
 
+export interface ExpressionReferences {
+	/** Node ids read with node[id]. */
+	nodes: string[];
+	/** Simulation ids read with sim[id]. */
+	sims: string[];
+	/** True when the expression reads self. */
+	usesSelf: boolean;
+}
+
+interface RefSegment {
+	/** Property name or string-literal key. */
+	key?: string;
+	/** Non-negative integer index for simulation output paths. */
+	index?: number;
+	/** Dynamic index expression. */
+	expr?: AstNode;
+}
+
+interface RefChain {
+	root: Identifier;
+	segments: RefSegment[];
+}
+
+/** Flatten a member/index chain such as node["a"].props.end into a root and keys. */
+function refChain(node: AstNode): RefChain | null {
+	const segments: RefSegment[] = [];
+	let current: AstNode = node;
+	while (current.kind === 'Member' || current.kind === 'Index') {
+		if (current.kind === 'Member') {
+			segments.unshift({ key: current.property });
+			current = current.object;
+		} else {
+			const index = current.index;
+			if (index.kind === 'StringLiteral') segments.unshift({ key: index.value });
+			else if (
+				index.kind === 'NumberLiteral' &&
+				Number.isInteger(index.value) &&
+				index.value >= 0
+			) {
+				segments.unshift({ index: index.value });
+			} else {
+				segments.unshift({ expr: index });
+			}
+			current = current.object;
+		}
+	}
+	if (current.kind !== 'Identifier') return null;
+	return { root: current, segments };
+}
+
+/** Static path prefixes with the number of segments each one consumes. */
+function prefixPaths(
+	segments: readonly RefSegment[],
+	style: 'dot' | 'sim'
+): { path: string; consumed: number }[] {
+	const results: { path: string; consumed: number }[] = [];
+	let text = '';
+	for (let i = 0; i < segments.length; i++) {
+		const segment = segments[i]!;
+		if (style === 'sim' && segment.index !== undefined) {
+			text += `[${segment.index}]`;
+		} else if (segment.key !== undefined) {
+			text += text.length > 0 ? `.${segment.key}` : segment.key;
+		} else {
+			break;
+		}
+		results.push({ path: text, consumed: i + 1 });
+	}
+	return results;
+}
+
+/** Collect node and simulation references from a parsed expression. */
+export function collectExpressionReferences(ast: AstNode): ExpressionReferences {
+	const nodes = new Set<string>();
+	const sims = new Set<string>();
+	let usesSelf = false;
+	const visit = (node: AstNode): void => {
+		if (node.kind === 'Member' || node.kind === 'Index') {
+			const chain = refChain(node);
+			if (chain) {
+				const root = chain.root.name;
+				const first = chain.segments[0];
+				if (root === 'node' && first?.key !== undefined) nodes.add(first.key);
+				else if (root === 'sim' && first?.key !== undefined) sims.add(first.key);
+				else if (root === 'self') usesSelf = true;
+			}
+		}
+		for (const child of childNodes(node)) visit(child);
+	};
+	visit(ast);
+	return { nodes: [...nodes], sims: [...sims], usesSelf };
+}
+
 export function checkExpression(
 	ast: AstNode,
 	options: TypeCheckOptions = {}
@@ -85,6 +188,12 @@ export function checkExpression(
 
 	const typeError = (actual: string, expected: string, hint?: string): void => {
 		diagnostic('EXPR_TYPE', { path: pathParam, actual, expected }, hint);
+	};
+
+	const simOutputError = (id: string, outputPath: string): void => {
+		const fields: Parameters<typeof createDiagnostic>[1] = { params: { id, path: outputPath } };
+		if (path !== undefined) fields.path = path;
+		issues.push(createDiagnostic('SIM_OUTPUT_UNKNOWN', fields));
 	};
 
 	const lookupFunction = (name: string): FunctionSignature | undefined =>
@@ -161,6 +270,158 @@ export function checkExpression(
 		}
 	};
 
+	const applySegments = (baseType: ExprType, segments: readonly RefSegment[]): ExprType => {
+		let type = baseType;
+		for (const segment of segments) {
+			if (segment.expr !== undefined) {
+				const indexType = checkNode(segment.expr);
+				if (isVecType(type) || type === 'string') {
+					if (indexType !== 'number' && indexType !== 'unknown') {
+						typeError(indexType, 'number', 'Index must be a number.');
+					}
+					type = type === 'string' ? 'string' : 'number';
+				} else if (type !== 'unknown') {
+					typeError(type, 'indexable value');
+					type = 'unknown';
+				}
+				continue;
+			}
+			if (segment.index !== undefined) {
+				if (isVecType(type) || type === 'string') type = type === 'string' ? 'string' : 'number';
+				else if (type !== 'unknown') {
+					typeError(type, 'indexable value');
+					type = 'unknown';
+				}
+				continue;
+			}
+			if (type === 'unknown') continue;
+			typeError(type, 'object', `Cannot read property "${segment.key ?? ''}" from ${type}.`);
+			type = 'unknown';
+		}
+		return type;
+	};
+
+	const dynamicIndexErrors = (segments: readonly RefSegment[]): void => {
+		for (const segment of segments) {
+			if (segment.expr !== undefined) checkNode(segment.expr);
+		}
+	};
+
+	const checkRefChain = (chain: RefChain): ExprType => {
+		const root = chain.root.name;
+		const segments = chain.segments;
+
+		if (root === 'parameter') {
+			const first = segments[0];
+			if (first?.key === undefined) {
+				if (first) dynamicIndexErrors([first]);
+				return 'unknown';
+			}
+			const parameters = options.parameters ?? {};
+			if (!(first.key in parameters)) {
+				diagnostic(
+					'EXPR_UNKNOWN_REF',
+					{ name: `parameter.${first.key}` },
+					`Unknown parameter "${first.key}".`
+				);
+				return 'unknown';
+			}
+			return applySegments(parameters[first.key]!, segments.slice(1));
+		}
+
+		if (root === 'self') {
+			if (!options.selfLookup) return 'unknown';
+			if (segments.length === 0) return 'unknown';
+			const candidates = prefixPaths(segments, 'dot');
+			for (let i = candidates.length - 1; i >= 0; i--) {
+				const candidate = candidates[i]!;
+				const type = options.selfLookup(candidate.path);
+				if (type !== undefined) return applySegments(type, segments.slice(candidate.consumed));
+			}
+			if (candidates.length === 0) dynamicIndexErrors(segments);
+			const last = candidates[candidates.length - 1];
+			const name = last ? `self.${last.path}` : 'self';
+			diagnostic(
+				'EXPR_UNKNOWN_REF',
+				{ name },
+				'self can read only paths of the current node, such as self.props.end.'
+			);
+			return 'unknown';
+		}
+
+		if (root === 'node') {
+			if (!options.nodeExists && !options.nodePathType) return 'unknown';
+			const idSegment = segments[0];
+			if (idSegment?.key === undefined) {
+				diagnostic(
+					'EXPR_UNKNOWN_REF',
+					{ name: 'node[...]' },
+					'Use a literal node id, for example node["vec-a"].opacity.'
+				);
+				if (idSegment) dynamicIndexErrors([idSegment]);
+				return 'unknown';
+			}
+			const id = idSegment.key;
+			if (options.nodeExists && !options.nodeExists(id)) {
+				diagnostic('EXPR_UNKNOWN_REF', { name: `node.${id}` }, `Unknown node "${id}".`);
+				return 'unknown';
+			}
+			const rest = segments.slice(1);
+			if (rest.length === 0) return 'unknown';
+			const candidates = prefixPaths(rest, 'dot');
+			for (let i = candidates.length - 1; i >= 0; i--) {
+				const candidate = candidates[i]!;
+				const type = options.nodePathType?.(id, candidate.path);
+				if (type !== undefined) return applySegments(type, rest.slice(candidate.consumed));
+			}
+			if (candidates.length === 0) dynamicIndexErrors(rest);
+			const last = candidates[candidates.length - 1];
+			const name = last ? `node.${id}.${last.path}` : `node.${id}`;
+			diagnostic(
+				'EXPR_UNKNOWN_REF',
+				{ name },
+				`Node "${id}" has no readable path "${last?.path ?? ''}".`
+			);
+			return 'unknown';
+		}
+
+		if (root === 'sim') {
+			if (!options.simExists && !options.simPathType) return 'unknown';
+			const idSegment = segments[0];
+			if (idSegment?.key === undefined) {
+				diagnostic(
+					'EXPR_UNKNOWN_REF',
+					{ name: 'sim[...]' },
+					'Use a literal simulation id, for example sim["sim1"].body.position.'
+				);
+				if (idSegment) dynamicIndexErrors([idSegment]);
+				return 'unknown';
+			}
+			const id = idSegment.key;
+			if (options.simExists && !options.simExists(id)) {
+				diagnostic('EXPR_UNKNOWN_REF', { name: `sim.${id}` }, `Unknown simulation "${id}".`);
+				return 'unknown';
+			}
+			const rest = segments.slice(1);
+			if (rest.length === 0) return 'unknown';
+			const candidates = prefixPaths(rest, 'sim');
+			for (let i = candidates.length - 1; i >= 0; i--) {
+				const candidate = candidates[i]!;
+				const type = options.simPathType?.(id, candidate.path);
+				if (type !== undefined) return applySegments(type, rest.slice(candidate.consumed));
+			}
+			if (candidates.length === 0) {
+				dynamicIndexErrors(rest);
+				diagnostic('EXPR_UNKNOWN_REF', { name: `sim.${id}` }, `Simulation "${id}" has no readable output.`);
+				return 'unknown';
+			}
+			simOutputError(id, candidates[candidates.length - 1]!.path);
+			return 'unknown';
+		}
+
+		return 'unknown';
+	};
+
 	const checkNode = (node: AstNode): ExprType => {
 		switch (node.kind) {
 			case 'NumberLiteral':
@@ -192,36 +453,18 @@ export function checkExpression(
 				diagnostic('EXPR_UNKNOWN_REF', { name }, `Unknown name "${name}".`);
 				return 'unknown';
 			}
-			case 'Member': {
-				if (
-					node.object.kind === 'Identifier' &&
-					(node.object.name === 'parameter' || node.object.name === 'node' || node.object.name === 'self' || node.object.name === 'sim')
-				) {
-					return checkRootMember(node.object.name, node.property);
-				}
-				const objectType = checkNode(node.object);
-				if (objectType === 'unknown') return 'unknown';
-				typeError(objectType, 'object', `Cannot read property "${node.property}" from ${objectType}.`);
-				return 'unknown';
-			}
+			case 'Member':
 			case 'Index': {
-				const objectType = checkNode(node.object);
-				const indexType = checkNode(node.index);
-				if (
-					node.object.kind === 'Identifier' &&
-					(node.object.name === 'parameter' ||
-						node.object.name === 'node' ||
-						node.object.name === 'self' ||
-						node.object.name === 'sim')
-				) {
-					if (node.index.kind === 'StringLiteral') {
-						return checkRootMember(node.object.name, node.index.value);
-					}
-					if (node.index.kind === 'Identifier' && node.object.name !== 'parameter') {
-						return 'unknown';
-					}
+				const chain = refChain(node);
+				if (chain && DYNAMIC_ROOTS.has(chain.root.name)) return checkRefChain(chain);
+				if (node.kind === 'Member') {
+					const objectType = checkNode(node.object);
+					if (objectType === 'unknown') return 'unknown';
+					typeError(objectType, 'object', `Cannot read property "${node.property}" from ${objectType}.`);
 					return 'unknown';
 				}
+				const objectType = checkNode(node.object);
+				const indexType = checkNode(node.index);
 				if (isVecType(objectType) || objectType === 'string') {
 					if (indexType !== 'number' && indexType !== 'unknown') {
 						typeError(indexType, 'number', 'Index must be a number.');
@@ -358,17 +601,6 @@ export function checkExpression(
 				return fn.returns;
 			}
 		}
-		return 'unknown';
-	};
-
-	const checkRootMember = (root: string, property: string): ExprType => {
-		if (root === 'parameter') {
-			const parameters = options.parameters ?? {};
-			if (property in parameters) return parameters[property]!;
-			diagnostic('EXPR_UNKNOWN_REF', { name: `parameter.${property}` }, `Unknown parameter "${property}".`);
-			return 'unknown';
-		}
-		// node[id], self.path and sim.* are checked in EXPR-003.
 		return 'unknown';
 	};
 
