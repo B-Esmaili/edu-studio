@@ -54,18 +54,16 @@ Date: 2026-12-23. Route: `/spike` (temporary test route). Browser: Chromium 159 
 - Lockfile: `bun.lock` only. `package-lock.json` was removed; package manager is Bun.
 - Fonts committed: `static/fonts/Vazirmatn-Regular.ttf`, `-Medium.ttf`, `-Bold.ttf` (SIL OFL, see `node_modules/vazirmatn/OFL.txt` if needed in phase 1).
 
-## Spike files (temporary)
+## Spike files (removed in Phase 1)
 
-- `src/routes/spike/+page.svelte` - route, loads fonts in the browser, capability check.
-- `src/lib/spike/SpikeContent.svelte` - stage, overlay, recording, report, HTML + KaTeX sections.
-- `src/lib/spike/SpikeScene.svelte` - Threlte scene: custom mesh + troika comparison.
-- `src/lib/spike/font.ts` - FontFace + HarfBuzz font loader.
-- `src/lib/spike/shaping.ts` - bidi-js runs, mirroring, HarfBuzz shaping, visual run order.
-- `src/lib/spike/canvasText.ts` - glyph outline drawing on a 2D canvas.
-- `src/lib/spike/threeText.ts` - glyph outline to extruded mesh.
-- `src/lib/spike/samples.ts` - sample strings.
+The temporary `/spike` route and `src/lib/spike/**` are removed. The good parts now live in:
 
-These files are prototypes. Phase 2 moves the good parts into `src/lib/core/text/`; the `/spike` route is removed when the real scene IR and renderer replace it.
+- `src/lib/core/text/` - font registry/browser loader, itemize, bidi, HarfBuzz shaping, single-line layout, coverage, Persian fixtures.
+- `src/lib/render/overlay/` - canvas glyph renderer and overlay renderer.
+- `src/lib/render/threlte/` - text mesh, geometry/material bridge, binder, `SceneView.svelte`.
+- `tests/fixtures/scenes/phase1-slice.eduscene.json` - hand-written Phase 1 slice scene (sphere, arrow, English and Persian text).
+
+The prototype files were `src/routes/spike/+page.svelte`, `src/lib/spike/SpikeContent.svelte`, `SpikeScene.svelte`, `font.ts`, `shaping.ts`, `canvasText.ts`, `threeText.ts`, `samples.ts`; see git history before this change for their source.
 
 ## Open items for later phases
 
