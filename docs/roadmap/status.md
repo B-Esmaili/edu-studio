@@ -1,6 +1,6 @@
 # Task status
 
-Last update: 2026-12-24 (Phase 2: expression references and cycle detection, patch engine)
+Last update: 2026-12-24 (Phase 2: expression references and cycle detection, patch engine, serialization and migrations)
 
 | Task | Status | Evidence |
 |---|---|---|
@@ -12,6 +12,7 @@ Last update: 2026-12-24 (Phase 2: expression references and cycle detection, pat
 | IR-002 | done | `core/ir/diagnostics.ts` (63 codes), `core/i18n/catalogs/{en,fa}.ts`, `core/i18n/catalog.ts`; `tests/contracts/diagnostic-catalog.test.ts` (11 tests) |
 | IR-003 | done (Phase 1 scope) | `core/scene/validate.ts`; `tests/unit/scene/validate.test.ts` (26 tests). Checks: schema, unique/invalid IDs, tree cycles, geometry and asset refs, parameters, modules through the registry interface, node types/props/containers, expressions, animation targets/properties/ranges/groups, timeline group cycles, interactions, `$sim` refs and outputs, node/animation budgets, deterministic sort. Text, math, geometry and conflict passes come with their owning services. |
 | IR-004 | done | `core/ir/patch.ts` (`applyPatch`, all `ScenePatchOp` ops, `ScenePatch`, `PatchResult`, `PatchEnv`); `tests/unit/ir/patch.test.ts` (20 tests): node ops, auto IDs and `createdIds`, cascade removal info, animations/simulations/parameters/interactions/definitions, meta/locale/settings/modules, atomic rollback, stale revision, op/node/animation limits, malformed input. |
+| IR-005 | done | `core/ir/serialize.ts` (`canonicalizeValue`, `serializeDocument`); `core/ir/migrate.ts` (`migrateDocument`, `MIGRATIONS`, `SceneMigration`); `core/scene/load.ts` (`loadDocument`: migrate then validate). `tests/unit/ir/serialize.test.ts` (6 tests) and `tests/unit/ir/migrate.test.ts` (10 tests): canonical bytes, key-order independence, round trip, migration chains, missing step, failed step, future version rejection, load rollback when validation fails. |
 | EXPR-001 | done | `core/expr/{ast,lexer,parser}.ts`; `tests/unit/expr/parser.test.ts` (16 tests): precedence table, positions, 1-based error columns, 256-node and depth-32 limits, 400-case fuzz |
 | EXPR-002 | done | `core/expr/{types,builtins,typecheck,evaluate,index}.ts`; `tests/unit/expr/typecheck-evaluate.test.ts` (17 tests): static types, builtins, vectors, deterministic noise, limits, 10k-eval timing smoke |
 | EXPR-003 | done | `core/expr/references.ts` (`staticChain`, `collectReferences`, reference text), type/ref checks in `core/expr/typecheck.ts` and `core/scene/validate.ts`; `tests/unit/expr/references.test.ts` (14 tests): self/node/sim references, path types, sim output checks, cycles (`EXPR_CYCLE`). Also fixed Windows CRLF in the schema golden test and an undefined `key` in the i18n test; `ValidationSimulationType.outputs` accepts SDK output objects. |
@@ -59,8 +60,15 @@ Contract notes from the patch engine (IR-004):
 - Stage order: base schema, patch shape, op limit, stale revision, ops, result limits, full validation. Any error returns the original revision and no document; the input document is never changed.
 - `setDefinition` takes exactly one of `geometry` or `texture`; replacing the same definition key is allowed. Removing the last geometry or texture deletes the empty map.
 
+Contract notes from serialization and migrations (IR-005):
+
+- Canonical form (`serializeDocument`): object keys are sorted by UTF-16 code unit (like RFC 8785 JCS), array order is kept, output is two-space indented JSON with LF line endings and one trailing `\n`. `undefined` object values are dropped. Equal documents with a different key order give the same bytes.
+- `migrateDocument(input, { migrations?, targetVersion? })` runs migrations keyed by source version (`MIGRATIONS[n]`: version n to n + 1) in sequence on a cloned document and sets `irVersion = n + 1` after each step. The input is never changed. `MIGRATIONS` is empty while `CURRENT_IR_VERSION` is 1.
+- Future versions (`irVersion > target`) fail with `IR_VERSION_UNSUPPORTED` (`params: { version, max }`). A missing step fails the same way with a hint. A migration that throws or returns a non-object fails with `IR_SCHEMA` and a deterministic hint. Non-object input fails with `IR_SCHEMA`. Missing or non-integer `irVersion` passes through so schema validation reports it.
+- `loadDocument(input, env, migrateOptions)` runs migrate then `validateDocument`. It returns `document` only when validation passes; a migrated-but-invalid document is never returned. `fromVersion` and `migrated` describe what happened.
+
 Commands:
 
-- `bun run test` - unit and contract tests (202 tests, 12 files)
+- `bun run test` - unit and contract tests (218 tests, 14 files)
 - `bun run schema:gen` - regenerate the JSON Schema golden after a schema change
 - `bun run check` - Svelte + TypeScript diagnostics
