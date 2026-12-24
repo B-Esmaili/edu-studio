@@ -815,11 +815,26 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 		const path = `animations/${i}`;
 		const targetEntry = nodeById.get(animation.target);
 		if (!targetEntry) {
-			report(ctx, 'ANIM_TARGET_MISSING', {
-				path: `${path}/target`,
-				animationId: animation.id,
-				params: { id: animation.id, target: animation.target }
-			});
+			const isSim = ctx.sims.has(animation.target);
+			const isParameter = Object.hasOwn(ctx.parameterTypes, animation.target);
+			if (isSim || isParameter) {
+				report(ctx, 'ANIM_TARGET_INVALID', {
+					path: `${path}/target`,
+					animationId: animation.id,
+					params: {
+						id: animation.id,
+						target: animation.target,
+						type: isSim ? 'simulation' : 'parameter'
+					},
+					hint: 'Animations can target only scene nodes.'
+				});
+			} else {
+				report(ctx, 'ANIM_TARGET_MISSING', {
+					path: `${path}/target`,
+					animationId: animation.id,
+					params: { id: animation.id, target: animation.target }
+				});
+			}
 		}
 
 		if (animation.kind === 'keys' || animation.kind === 'set') {
@@ -837,10 +852,21 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 					? allowed.has(property)
 					: CORE_ANIMATABLE.has(property) || property.startsWith('props.');
 				if (!ok) {
+					const suggestion = findSuggestion(
+						property,
+						allowed ? [...allowed].sort() : [...CORE_ANIMATABLE_PATHS]
+					);
 					report(ctx, 'ANIM_PROPERTY_UNKNOWN', {
 						path: `${path}/property`,
 						animationId: animation.id,
-						params: { target: animation.target, property }
+						params: {
+							target: animation.target,
+							property,
+							...(suggestion !== undefined ? { suggestion } : {})
+						},
+						...(suggestion !== undefined
+							? { hint: `Use "${suggestion}" or another animatable path in the capability catalog.` }
+							: {})
 					});
 				}
 			}

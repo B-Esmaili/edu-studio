@@ -13,15 +13,11 @@ import {
 } from '../ir/diagnostics.ts';
 import { SceneDocumentSchema } from '../ir/schema.ts';
 import type {
-	AnimationKind,
-	EaseSpec,
 	GeometrySpec,
 	LocalizedText,
-	Loop,
 	ParameterDef,
 	SceneDocument,
-	SceneNode,
-	TimelineGroup
+	SceneNode
 } from '../ir/types.ts';
 import { CURRENT_IR_VERSION } from '../ir/version.ts';
 import {
@@ -42,11 +38,15 @@ import {
 	type BudgetUsage
 } from './budgets.ts';
 import {
+	compileTimeline,
+	type ResolvedTrack,
+	type TimelineRegistry
+} from '../animation/compile.ts';
+import {
 	DEFAULT_FONT_FAMILY,
 	DEFAULT_SIMULATION_DT,
 	normalizeDocument,
 	resolveLocalizedText,
-	type NormalizedAnimation,
 	type NormalizedDocument,
 	type NormalizedNode,
 	type NormalizedSettings
@@ -62,25 +62,7 @@ export interface CompileEnv {
 	limits?: Partial<BudgetLimits>;
 }
 
-export interface ResolvedTrack {
-	animationId: string;
-	/** Index in doc.animations (deterministic tie-break). */
-	order: number;
-	target: string;
-	kind: AnimationKind;
-	property?: string;
-	/** Absolute seconds after group flattening (includes delay). */
-	start: number;
-	end: number;
-	ease: EaseSpec;
-	keys: { at: number; to: unknown; ease: EaseSpec }[];
-	from?: unknown;
-	to?: unknown;
-	relative: boolean;
-	fill: 'hold' | 'none';
-	priority: number;
-	loop?: Loop;
-}
+export type { ResolvedTrack } from '../animation/compile.ts';
 
 export interface CompiledExpressionBinding {
 	path: string;
@@ -284,184 +266,13 @@ function compileExpressions(
 }
 
 // ---------------------------------------------------------------------------
-// Timeline flattening
+// Timeline flattening (owned by core/animation, ANIM-001)
 // ---------------------------------------------------------------------------
 
-function overlaps(a: ResolvedTrack, b: ResolvedTrack): boolean {
-	if (a.start < b.end && b.start < a.end) return true;
-	if (a.start === b.start) return true;
-	if (a.start === a.end && a.start > b.start && a.start < b.end) return true;
-	if (b.start === b.end && b.start > a.start && b.start < a.end) return true;
-	return false;
-}
-
-interface TimelineResult {
-	tracks: ResolvedTrack[];
-	duration: number;
-	issues: Diagnostic[];
-}
-
-function flattenTimeline(doc: NormalizedDocument): TimelineResult {
-	const issues: Diagnostic[] = [];
-	const tracks: ResolvedTrack[] = [];
-	const placedAnimations = new Set<string>();
-	const placedGroups = new Set<string>();
-
-	const groupById = new Map<string, TimelineGroup>();
-	for (const group of doc.timelineGroups ?? []) {
-		if (!groupById.has(group.id)) groupById.set(group.id, group);
-	}
-	const animationById = new Map<string, { animation: NormalizedAnimation; order: number }>();
-	doc.animations.forEach((animation, order) => {
-		if (!animationById.has(animation.id)) animationById.set(animation.id, { animation, order });
+function flattenTimeline(doc: NormalizedDocument, registry: ModuleRegistry | undefined) {
+	return compileTimeline(doc, {
+		...(registry ? { registry: registry as unknown as TimelineRegistry } : {})
 	});
-
-	// Membership: group.children first, then animation.group when not listed.
-	const memberOf = new Map<string, string>();
-	for (const group of doc.timelineGroups ?? []) {
-		for (const child of group.children) {
-			if (!memberOf.has(child)) memberOf.set(child, group.id);
-		}
-	}
-	for (const animation of doc.animations) {
-		if (animation.group !== undefined && !memberOf.has(animation.id)) {
-			memberOf.set(animation.id, animation.group);
-		}
-	}
-	const effectiveChildren = new Map<string, string[]>();
-	for (const group of doc.timelineGroups ?? []) {
-		if (effectiveChildren.has(group.id)) continue;
-		const list = [...group.children];
-		const present = new Set(list);
-		for (const animation of doc.animations) {
-			if (
-				animation.group === group.id &&
-				!present.has(animation.id) &&
-				memberOf.get(animation.id) === group.id
-			) {
-				list.push(animation.id);
-				present.add(animation.id);
-			}
-		}
-		effectiveChildren.set(group.id, list);
-	}
-
-	const addTrack = (animation: NormalizedAnimation, order: number, start: number): number => {
-		placedAnimations.add(animation.id);
-		const end = start + animation.duration;
-		const keys = (animation.keys ?? []).map((key) => ({
-			at: key.at,
-			to: key.to,
-			ease: key.ease ?? animation.ease
-		}));
-		tracks.push({
-			animationId: animation.id,
-			order,
-			target: animation.target,
-			kind: animation.kind,
-			...(animation.property !== undefined ? { property: animation.property } : {}),
-			start,
-			end,
-			ease: animation.ease,
-			keys,
-			...(Object.hasOwn(animation, 'from') && animation.from !== undefined
-				? { from: animation.from }
-				: {}),
-			...(Object.hasOwn(animation, 'to') && animation.to !== undefined
-				? { to: animation.to }
-				: {}),
-			relative: false,
-			fill: animation.fill,
-			priority: animation.priority,
-			...(animation.loop !== undefined ? { loop: animation.loop } : {})
-		});
-		return end;
-	};
-
-	const visitingGroups = new Set<string>();
-	const layoutGroup = (groupId: string, baseOffset: number): number => {
-		const group = groupById.get(groupId);
-		if (!group || visitingGroups.has(groupId) || placedGroups.has(groupId)) return baseOffset;
-		visitingGroups.add(groupId);
-		const groupStart = baseOffset + group.start;
-		const children = effectiveChildren.get(groupId) ?? [];
-		let cursor = groupStart;
-		let maxEnd = groupStart;
-
-		for (const childId of children) {
-			const entry = animationById.get(childId);
-			if (entry) {
-				if (placedAnimations.has(childId)) continue;
-				const start = cursor + entry.animation.start + entry.animation.delay;
-				const end = addTrack(entry.animation, entry.order, start);
-				if (group.mode === 'sequence') cursor = end;
-				else maxEnd = Math.max(maxEnd, end);
-				continue;
-			}
-			if (!groupById.has(childId) || placedGroups.has(childId)) continue;
-			const end = layoutGroup(childId, group.mode === 'sequence' ? cursor : groupStart);
-			if (group.mode === 'sequence') cursor = end;
-			else maxEnd = Math.max(maxEnd, end);
-		}
-
-		visitingGroups.delete(groupId);
-		placedGroups.add(groupId);
-		return group.mode === 'sequence' ? cursor : maxEnd;
-	};
-
-	// Top-level animations keep their own start + delay.
-	doc.animations.forEach((animation, order) => {
-		if (memberOf.has(animation.id)) return;
-		addTrack(animation, order, animation.start + animation.delay);
-	});
-	// Top-level groups.
-	for (const group of doc.timelineGroups ?? []) {
-		if (memberOf.has(group.id)) continue;
-		layoutGroup(group.id, 0);
-	}
-
-	tracks.sort((a, b) => {
-		if (a.start !== b.start) return a.start - b.start;
-		if (a.priority !== b.priority) return a.priority - b.priority;
-		return a.order - b.order;
-	});
-
-	// Simple overlap check for property tracks (full rules in ANIM-003).
-	const byProperty = new Map<string, ResolvedTrack[]>();
-	for (const track of tracks) {
-		if (track.property === undefined) continue;
-		if (track.kind !== 'keys' && track.kind !== 'set') continue;
-		const key = `${track.target}\u0000${track.property}`;
-		const list = byProperty.get(key);
-		if (list) list.push(track);
-		else byProperty.set(key, [track]);
-	}
-	for (const list of byProperty.values()) {
-		for (let i = 0; i < list.length; i++) {
-			const earlier = list[i]!;
-			for (let j = i + 1; j < list.length; j++) {
-				const later = list[j]!;
-				if (!overlaps(earlier, later)) continue;
-				issues.push(
-					createDiagnostic('ANIM_PROPERTY_WRITE_CONFLICT', {
-						path: `animations/${later.order}/property`,
-						animationId: later.animationId,
-						params: {
-							a: earlier.animationId,
-							b: later.animationId,
-							property: later.property ?? '',
-							target: later.target
-						},
-						hint: 'Change one start time, set a higher priority, or merge the keys.'
-					})
-				);
-			}
-		}
-	}
-
-	const latestEnd = tracks.reduce((max, track) => Math.max(max, track.end), 0);
-	const duration = doc.settings.timeline.duration ?? latestEnd;
-	return { tracks, duration, issues };
 }
 
 // ---------------------------------------------------------------------------
@@ -727,7 +538,7 @@ export function compileScene(input: unknown, env: CompileEnv = {}): CompileResul
 	const expressions = compileExpressions(doc, registry, issues);
 
 	// Step 6: flatten timeline groups.
-	const timeline = flattenTimeline(doc);
+	const timeline = flattenTimeline(doc, registry);
 	issues.push(...timeline.issues);
 
 	// Step 7: compile simulations.

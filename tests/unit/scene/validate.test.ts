@@ -296,6 +296,24 @@ describe('validateDocument - animations and timeline groups', () => {
 		expect(issue?.animationId).toBe('draw-a');
 	});
 
+	it('rejects simulation and parameter targets', () => {
+		const sim = run((doc) => {
+			doc.simulations = [{ id: 'sim1', type: 'math.pendulum' }];
+			doc.animations[0].target = 'sim1';
+		});
+		const simIssue = find(sim, 'ANIM_TARGET_INVALID');
+		expect(simIssue?.params).toEqual({ id: 'draw-a', target: 'sim1', type: 'simulation' });
+		expect(simIssue?.path).toBe('animations/0/target');
+
+		const parameter = run((doc) => {
+			doc.parameters = [{ id: 'k', label: 'K', type: 'number', default: 1 }];
+			doc.animations[0].target = 'k';
+		});
+		const paramIssue = find(parameter, 'ANIM_TARGET_INVALID');
+		expect(paramIssue?.params).toEqual({ id: 'draw-a', target: 'k', type: 'parameter' });
+		expect(find(parameter, 'ANIM_TARGET_MISSING')).toBeUndefined();
+	});
+
 	it('checks animatable properties against core and module paths', () => {
 		const unknown = run((doc) => {
 			doc.animations[0] = {
@@ -311,6 +329,24 @@ describe('validateDocument - animations and timeline groups', () => {
 		const issue = find(unknown, 'ANIM_PROPERTY_UNKNOWN');
 		expect(issue?.params).toEqual({ target: 'vec-a', property: 'bogus' });
 		expect(issue?.path).toBe('animations/0/property');
+
+		const typo = run((doc) => {
+			doc.animations[0] = {
+				id: 'move',
+				target: 'axes',
+				kind: 'keys',
+				property: 'transform.positio',
+				start: 0,
+				duration: 1,
+				keys: [{ at: 0, to: [1, 2, 3] }]
+			};
+		});
+		const typoIssue = find(typo, 'ANIM_PROPERTY_UNKNOWN');
+		expect(typoIssue?.params).toEqual({
+			target: 'axes',
+			property: 'transform.positio',
+			suggestion: 'transform.position'
+		});
 
 		const missing = run((doc) => {
 			doc.animations[0] = {
