@@ -1,13 +1,34 @@
 <script lang="ts">
-	import { Canvas } from '@threlte/core';
-	import { PCFShadowMap } from 'three';
-	import Scene from '#lib/components/Scene.svelte';
+	import { browser } from '$app/env';
+	import type { SceneDocument } from '#lib/core/ir/types.ts';
+	import type { SceneViewApi } from '#lib/render/threlte/sceneViewApi.ts';
+	import { loadBrowserFontProvider } from '#lib/core/text/loaders/browser.ts';
+	import SceneView from '#lib/render/threlte/SceneView.svelte';
+	import { buildSliceFrame } from '#lib/render/demo/phase1Slice.ts';
+	import sliceDocument from '../../tests/fixtures/scenes/phase1-slice.eduscene.json';
+
+	const doc = sliceDocument as unknown as SceneDocument;
+	const loading = browser ? loadBrowserFontProvider() : new Promise<never>(() => {});
+
+	function handleReady(api: SceneViewApi) {
+		api.renderAt(0);
+	}
 </script>
 
-<main>
-	<Canvas shadows={PCFShadowMap}>
-		<Scene />
-	</Canvas>
+<main class="preview">
+	{#await loading}
+		<div class="stage"></div>
+	{:then fonts}
+		<div class="stage">
+			<SceneView
+				{fonts}
+				runtime={{ evaluate: (time) => buildSliceFrame(doc, fonts, time) }}
+				onready={handleReady}
+			/>
+		</div>
+	{:catch error}
+		<p class="error">{error instanceof Error ? error.message : String(error)}</p>
+	{/await}
 </main>
 
 <style>
@@ -16,12 +37,28 @@
 		margin: 0;
 		width: 100%;
 		height: 100%;
-		overflow: hidden;
+		background: #0b1220;
+		font-family: system-ui, 'Segoe UI', sans-serif;
 	}
 
-	main {
+	.preview {
 		width: 100vw;
 		height: 100vh;
 		height: 100dvh;
+		display: grid;
+		place-items: center;
+		box-sizing: border-box;
+		padding: 16px;
+	}
+
+	.stage {
+		width: min(100%, 1280px);
+		aspect-ratio: 16 / 9;
+		border-radius: 12px;
+		overflow: hidden;
+	}
+
+	.error {
+		color: #fca5a5;
 	}
 </style>

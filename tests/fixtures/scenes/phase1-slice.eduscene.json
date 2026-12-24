@@ -1,0 +1,89 @@
+{
+  "format": "edu-scene",
+  "irVersion": 1,
+  "id": "5c9a6f10-2d43-4a6e-8b1c-7f0a9d3e2b11",
+  "revision": 1,
+  "defaultLocale": "en",
+  "meta": { "title": "Phase 1 slice: sphere, arrow and text" },
+  "modules": [{ "id": "core", "range": "^1.0.0" }],
+  "settings": { "width": 1280, "height": 720, "fps": 30, "background": "#0f172a" },
+  "parameters": [],
+  "definitions": {},
+  "simulations": [],
+  "animations": [],
+  "interactions": [],
+  "assets": [],
+  "nodes": [
+    {
+      "id": "scene",
+      "type": "core.group",
+      "transform": { "position": [0, 0, 0] },
+      "children": [
+        {
+          "id": "sphere-a",
+          "type": "primitive.sphere",
+          "transform": { "position": [-1.5, 0.2, 0] },
+          "props": { "radius": 0.7, "widthSegments": 48, "heightSegments": 24 },
+          "material": { "color": "#93c5fd", "unlit": true }
+        },
+        {
+          "id": "arrow-a",
+          "type": "primitive.arrow",
+          "transform": { "position": [-0.4, 0.2, 0] },
+          "props": {
+            "from": [0, 0, 0],
+            "to": [2.4, 0.9, 0],
+            "shaftRadius": 0.04,
+            "headRadius": 0.13,
+            "headLength": 0.3
+          },
+          "material": { "color": "#f59e0b", "unlit": true }
+        },
+        {
+          "id": "title-en",
+          "type": "core.text",
+          "space": "screen",
+          "props": {
+            "text": { "text": "Sphere and vector a", "lang": "en" },
+            "typography": { "size": 42, "weight": 500, "align": "start", "lang": "en" },
+            "box": { "anchor": [0.06, 0.07] }
+          },
+          "material": { "color": "#e2e8f0", "unlit": true }
+        },
+        {
+          "id": "title-fa",
+          "type": "core.text",
+          "space": "screen",
+          "props": {
+            "text": { "text": "کره و بردار a", "lang": "fa" },
+            "typography": { "size": 46, "weight": 500, "align": "start", "lang": "fa" },
+            "box": { "anchor": [0.96, 0.16] }
+          },
+          "material": { "color": "#fde68a", "unlit": true }
+        },
+        {
+          "id": "label-en",
+          "type": "core.text",
+          "space": "screen",
+          "props": {
+            "text": { "text": "vector a", "lang": "en" },
+            "typography": { "size": 26, "weight": 400, "align": "center", "lang": "en" },
+            "box": { "anchor": [0.66, 0.54] }
+          },
+          "material": { "color": "#e2e8f0", "unlit": true }
+        },
+        {
+          "id": "label-fa",
+          "type": "core.text",
+          "space": "screen",
+          "props": {
+            "text": { "text": "بردار a", "lang": "fa" },
+            "typography": { "size": 28, "weight": 400, "align": "center", "lang": "fa" },
+            "box": { "anchor": [0.32, 0.74] }
+          },
+          "material": { "color": "#fde68a", "unlit": true }
+        }
+      ]
+    }
+  ]
+}
