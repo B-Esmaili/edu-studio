@@ -15,9 +15,12 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test": "vitest run",
+		"test:visual": "playwright test",
+		"bench": "bun scripts/bench.ts",
 		"schema:gen": "bun scripts/gen-ir-schema.ts"
 	},
 	"devDependencies": {
+		"@playwright/test": "^1.66.1",
 		"@sveltejs/adapter-auto": "^8.0.1",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
