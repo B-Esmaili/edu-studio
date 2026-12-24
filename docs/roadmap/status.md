@@ -1,6 +1,6 @@
 # Task status
 
-Last update: 2026-12-24 (Phase 2: expression references and cycle detection, patch engine, serialization and migrations, compile pipeline, timeline compile)
+Last update: 2026-12-24 (Phase 2: expression references and cycle detection, patch engine, serialization and migrations, compile pipeline, timeline compile, determinism test scaffolding)
 
 | Task | Status | Evidence |
 |---|---|---|
@@ -20,6 +20,7 @@ Last update: 2026-12-24 (Phase 2: expression references and cycle detection, pat
 | EXPR-003 | done | `core/expr/references.ts` (`staticChain`, `collectReferences`, reference text), type/ref checks in `core/expr/typecheck.ts` and `core/scene/validate.ts`; `tests/unit/expr/references.test.ts` (14 tests): self/node/sim references, path types, sim output checks, cycles (`EXPR_CYCLE`). Also fixed Windows CRLF in the schema golden test and an undefined `key` in the i18n test; `ValidationSimulationType.outputs` accepts SDK output objects. |
 | ANIM-001 | done | `core/animation/compile.ts` (`compileTimeline`, `ResolvedTrack`, `canonicalPropertyPath`, `CORE_ANIMATABLE_PATHS`); `scene/compile.ts` uses it for timeline flattening. `tests/unit/animation/compile.test.ts` (8 tests): parallel/sequence/nested groups, delay, explicit duration, finite/infinite loops, `(start, priority, order)` sort, defaults, canonical property paths, unknown property with suggestion, missing and non-node targets, overlap warnings. |
 | TEST-001 | partial | Vitest unit/contract project works; Playwright config and CI pipeline later |
+| TEST-003 | done | `tests/helpers/determinism.ts` (`stableStringify`, `stableHash`, `compareValues`, `checkRepeatable`, `checkOrderIndependence`, `checkSeekVsStep`, `checkRoundTrip`, `checkFreshInstance`, `checkInputUnchanged`, `defaultJsonCodec`, `determinismReport`, `assertDeterministic`, `formatDiffs`); `tests/determinism/scaffolding.test.ts` (14 tests): canonical text and hash, tolerance compare (typed arrays, buffers, dates), each check on good and bad inputs, fixture compile determinism (repeat, fresh state, input unchanged, serialize/load round trip), expression evaluation order and seek checks. |
 | TEST-004 | partial | Diagnostic en/fa parity and placeholder checks are in `diagnostic-catalog.test.ts`. Static checks for `Math.random`/`Date.now` and hard-coded UI strings come with more code. |
 
 Contract notes from this work (added to the blueprint):
@@ -91,8 +92,19 @@ Contract notes from the compile pipeline (IR-006):
 - Resources: `mathKeys` lists `core.math` node IDs; `textKeys` lists nodes with resolved text; `fonts` lists `props.typography.fontFamily` (default `Vazirmatn` when text has no family); `geometrySpecs` lists definition keys and `node:<id>` entries, with a coarse deterministic triangle estimate (`box` 12, `plane` 2*sx*sy, `sphere` 2*w*(h-1), and so on). Glyphs count Unicode code points of the resolved text plus text segments.
 - Budgets use `DEFAULT_BUDGET_LIMITS` (2000 nodes, 8000 glyphs, 200000 triangles, 200 animations), merged with `env.limits`. `LIMIT_NODES` counts authored plus derived nodes. Over-limit items are error diagnostics.
 
+Contract notes from determinism test scaffolding (TEST-003):
+
+- Helpers live in `tests/helpers/determinism.ts` and import no test runner, so browser tests can reuse them. Determinism tests live in `tests/determinism/*.test.ts`.
+- Checks return `{ name, ok, diffs }` and never throw. `determinismReport(checks)` combines them. `assertDeterministic(...checksOrReports)` throws one error with `formatDiffs` text only when a check failed.
+- `stableStringify(value)` is a canonical text dump: object keys sorted, `undefined` object values dropped, `-0` equals `0`, `NaN` and `Infinity` keep their names, typed arrays and buffers keep a type tag and raw bytes. `stableHash(value)` is a 32-bit FNV-1a hash of that text as 8 hex digits (not cryptographic).
+- `compareValues(a, b, { tolerance, maxDiffs })` compares deeply. Finite numbers pass when `|a - b| <= tolerance` (default 0). `NaN` equals `NaN`. Typed arrays compare type, length and elements. Missing object keys equal keys set to `undefined`. Diffs report a path like `nodes[0].position[1]` or `t=1:x`.
+- `checkRepeatable(run)` calls `run` twice. `checkOrderIndependence(cases)` uses forward order as baseline, then reverse order, then a rotated order (more than two cases); labels must be unique. `checkSeekVsStep(evaluateAt, times)` steps through sorted times, then seeks in reverse order; all times must be finite.
+- `checkRoundTrip(input, run, codec?, options?)` checks stable serialization, idempotent serialization (`serialize(parse(text)) === text`) and equal `run` output for the loaded value. Default codec is JSON. For scene documents pass `serializeDocument` and `loadDocument(JSON.parse(text))`.
+- `checkFreshInstance(create, run)` runs twice on one instance, then once on a new instance. `checkInputUnchanged(input, run)` compares `stableStringify` before and after the run.
+- Tolerance values are absolute and caller-supplied (for example `1e-6` for frame floats, `1e-12` for expressions).
+
 Commands:
 
-- `bun run test` - unit and contract tests (251 tests, 16 files)
+- `bun run test` - unit, contract and determinism tests (265 tests, 17 files)
 - `bun run schema:gen` - regenerate the JSON Schema golden after a schema change
 - `bun run check` - Svelte + TypeScript diagnostics
