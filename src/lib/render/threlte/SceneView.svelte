@@ -62,7 +62,7 @@
 
 <div class="scene-view" {@attach observeSize}>
 	<Canvas autoRender={false} renderMode="manual" dpr={[1, 2]} {createRenderer}>
-		<T.PerspectiveCamera makeDefault position={[0, 0, 5]} fov={45} />
+		<T.PerspectiveCamera makeDefault position={[0, 4, 10]} fov={45} />
 		<T.AmbientLight intensity={1} />
 		<SceneStage {fonts} {runtime} {overlayCanvas} {onerror} onapi={handleApi} />
 	</Canvas>

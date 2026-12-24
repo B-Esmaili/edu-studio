@@ -2,13 +2,19 @@
 	import { browser } from '$app/env';
 	import type { SceneDocument } from '#lib/core/ir/types.ts';
 	import type { SceneViewApi } from '#lib/render/threlte/sceneViewApi.ts';
+	import { createSceneRuntime } from '#lib/core/scene/runtime.ts';
+	import { createCoreRegistry } from '#lib/modules/core/registry.ts';
 	import { loadBrowserFontProvider } from '#lib/core/text/loaders/browser.ts';
 	import SceneView from '#lib/render/threlte/SceneView.svelte';
-	import { buildSliceFrame } from '#lib/render/demo/phase1Slice.ts';
 	import sliceDocument from '../../tests/fixtures/scenes/phase1-slice.eduscene.json';
 
 	const doc = sliceDocument as unknown as SceneDocument;
-	const loading = browser ? loadBrowserFontProvider() : new Promise<never>(() => {});
+	const loading = browser
+		? loadBrowserFontProvider().then((fonts) => ({
+				fonts,
+				runtime: createSceneRuntime(doc, { fonts, registry: createCoreRegistry() })
+			}))
+		: new Promise<never>(() => {});
 
 	function handleReady(api: SceneViewApi) {
 		api.renderAt(0);
@@ -18,13 +24,9 @@
 <main class="preview">
 	{#await loading}
 		<div class="stage"></div>
-	{:then fonts}
+	{:then { fonts, runtime }}
 		<div class="stage">
-			<SceneView
-				{fonts}
-				runtime={{ evaluate: (time) => buildSliceFrame(doc, fonts, time) }}
-				onready={handleReady}
-			/>
+			<SceneView {fonts} {runtime} onready={handleReady} />
 		</div>
 	{:catch error}
 		<p class="error">{error instanceof Error ? error.message : String(error)}</p>

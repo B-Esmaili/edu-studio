@@ -1,6 +1,6 @@
-// Preliminary FrameState contract for the Phase 1 render adapters (RENDER-001).
-// The full compile/evaluate pipeline (IR-006) fills these structures later;
-// the shape follows docs section 6.1 and section 17.1.
+// Production FrameState contract (IR-006, docs section 9.6 and 17.1).
+// evaluate_frame(compiled, time, params) produces this structure; render
+// adapters read only FrameState. Text layouts are already shaped.
 
 import type { SceneId } from '../ir/ids.ts';
 import type { GeometrySpec } from '../ir/types.ts';
@@ -40,10 +40,11 @@ export interface RenderItem {
 	key: string;
 	nodeId: SceneId;
 	space: RenderSpace;
-	/** Column-major 4x4 world matrix (16 numbers). */
-	matrix?: readonly number[];
+	/** Column-major 4x4 world matrix (16 numbers). World items only. */
+	world?: readonly number[];
 	geometry?: GeometrySpec;
 	material?: ResolvedMaterial;
+	/** Node opacity after parent inheritance and animation tracks. */
 	opacity: number;
 	visible: boolean;
 	/** Draw order inside the space. */
@@ -51,12 +52,72 @@ export interface RenderItem {
 	text?: TextItemData;
 }
 
+export interface CameraState {
+	projection: 'perspective' | 'orthographic';
+	position: [number, number, number];
+	target: [number, number, number];
+	up: [number, number, number];
+	/** Vertical field of view in degrees (perspective). */
+	fov: number;
+	near: number;
+	far: number;
+	/** Orthographic zoom. */
+	zoom: number;
+}
+
+/** Default camera when the scene has no camera node (docs section 9.7). */
+export const DEFAULT_CAMERA: CameraState = {
+	projection: 'perspective',
+	position: [0, 4, 10],
+	target: [0, 0, 0],
+	up: [0, 1, 0],
+	fov: 45,
+	near: 0.1,
+	far: 1000,
+	zoom: 1
+};
+
+export type LightType = 'ambient' | 'directional' | 'hemisphere' | 'point';
+
+export interface ResolvedLight {
+	/** Stable key: nodeId, or "default/ambient" and "default/directional". */
+	key: string;
+	/** Owning node; absent for the default rig. */
+	nodeId?: SceneId;
+	lightType: LightType;
+	color: string;
+	intensity: number;
+	position?: [number, number, number];
+	target?: [number, number, number];
+}
+
+/** Simulation snapshot shape (docs section 10.2). Simulations arrive in P9. */
+export interface SimSnapshot {
+	simId: SceneId;
+	step: number;
+	time: number;
+	paramsHash: string;
+	outputs: Record<string, unknown>;
+}
+
+export interface FrameStats {
+	items: number;
+	glyphs: number;
+	instances: number;
+}
+
 export interface FrameState {
 	time: number;
+	/** Design size in pixels from the scene settings. */
 	width: number;
 	height: number;
 	background: string;
+	params: Record<string, unknown>;
+	camera: CameraState;
+	lights: ResolvedLight[];
 	items: RenderItem[];
+	sim: Record<SceneId, SimSnapshot>;
+	stats: FrameStats;
 }
 
 export interface ScreenItem {

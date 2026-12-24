@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
+	import * as THREE from 'three';
 	import { useTask, useThrelte } from '@threlte/core';
 	import type { Diagnostic } from '../../core/ir/diagnostics.ts';
-	import type { FrameState, OverlayFrame } from '../../core/scene/frame.ts';
+	import type { CameraState, FrameState, OverlayFrame } from '../../core/scene/frame.ts';
 	import type { FontProvider } from '../../core/text/index.ts';
 	import { createGlyphPathCache } from '../overlay/canvasText.ts';
 	import { drawOverlayFrame } from '../overlay/overlayRenderer.ts';
@@ -56,9 +57,28 @@
 		});
 	}
 
+	// Apply the camera resolved by the runtime (docs section 9.7 and 17.4).
+	function applyCamera(state: CameraState) {
+		const camera = threlte.camera.current;
+		if (!camera) return;
+		camera.position.set(state.position[0], state.position[1], state.position[2]);
+		camera.up.set(state.up[0], state.up[1], state.up[2]);
+		camera.lookAt(state.target[0], state.target[1], state.target[2]);
+		if (camera instanceof THREE.PerspectiveCamera) {
+			camera.fov = state.fov;
+			camera.near = state.near;
+			camera.far = state.far;
+			camera.updateProjectionMatrix();
+		} else if (camera instanceof THREE.OrthographicCamera) {
+			camera.zoom = state.zoom;
+			camera.updateProjectionMatrix();
+		}
+	}
+
 	function renderNow(frame: FrameState) {
 		if (disposed) return;
 		lastFrame = frame;
+		applyCamera(frame.camera);
 		binder.apply(frame);
 		overlayFrame = binder.overlayFrame;
 		threlte.renderer.render(threlte.scene, threlte.camera.current);

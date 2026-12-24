@@ -215,8 +215,8 @@ export class SceneBinder {
 		object.renderOrder = item.order ?? 0;
 		object.userData.nodeId = item.nodeId;
 		object.matrixAutoUpdate = false;
-		if (item.matrix && item.matrix.length === 16) {
-			object.matrix.fromArray(item.matrix as number[]);
+		if (item.world && item.world.length === 16) {
+			object.matrix.fromArray(item.world as number[]);
 		} else {
 			object.matrix.identity();
 		}

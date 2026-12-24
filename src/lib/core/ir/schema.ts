@@ -154,21 +154,21 @@ export const CurveSpecSchema = z.discriminatedUnion('kind', [
 // Parameter defaults are documented in section 7.2 and applied by the geometry
 // engine, not by the schema (so parse() never rewrites a document).
 
-const SphereParamsSchema = z.strictObject({
+export const SphereParamsSchema = z.strictObject({
 	radius: z.number().positive().optional(),
 	widthSegments: z.number().int().min(3).optional(),
 	heightSegments: z.number().int().min(2).optional()
 });
 
-const BoxParamsSchema = z.strictObject({ size: Vec3Schema.optional() });
+export const BoxParamsSchema = z.strictObject({ size: Vec3Schema.optional() });
 
-const PlaneParamsSchema = z.strictObject({
+export const PlaneParamsSchema = z.strictObject({
 	width: z.number().positive().optional(),
 	height: z.number().positive().optional(),
 	segments: z.tuple([z.number().int().min(1), z.number().int().min(1)]).optional()
 });
 
-const CylinderParamsSchema = z.strictObject({
+export const CylinderParamsSchema = z.strictObject({
 	radiusTop: z.number().nonnegative().optional(),
 	radiusBottom: z.number().nonnegative().optional(),
 	height: z.number().positive().optional(),
@@ -176,14 +176,14 @@ const CylinderParamsSchema = z.strictObject({
 	openEnded: z.boolean().optional()
 });
 
-const TorusParamsSchema = z.strictObject({
+export const TorusParamsSchema = z.strictObject({
 	radius: z.number().positive().optional(),
 	tube: z.number().positive().optional(),
 	radialSegments: z.number().int().min(3).optional(),
 	tubularSegments: z.number().int().min(3).optional()
 });
 
-const CircleParamsSchema = z.strictObject({
+export const CircleParamsSchema = z.strictObject({
 	radius: z.number().positive().optional(),
 	startAngle: z.number().optional(),
 	endAngle: z.number().optional(),
@@ -191,30 +191,30 @@ const CircleParamsSchema = z.strictObject({
 	filled: z.boolean().optional()
 });
 
-const RingParamsSchema = z.strictObject({
+export const RingParamsSchema = z.strictObject({
 	innerRadius: z.number().nonnegative().optional(),
 	outerRadius: z.number().positive().optional(),
 	segments: z.number().int().min(3).optional(),
 	filled: z.boolean().optional()
 });
 
-const PolygonParamsSchema = z.strictObject({
+export const PolygonParamsSchema = z.strictObject({
 	points: z.array(Vec2Schema).min(3),
 	filled: z.boolean().optional(),
 	triangulate: z.literal('earcut').optional()
 });
 
-const PolylineParamsSchema = z.strictObject({
+export const PolylineParamsSchema = z.strictObject({
 	points: z.array(Vec3Schema).min(2),
 	closed: z.boolean().optional()
 });
 
-const LineParamsSchema = z.strictObject({
+export const LineParamsSchema = z.strictObject({
 	from: Vec3Schema.optional(),
 	to: Vec3Schema.optional()
 });
 
-const ArrowParamsSchema = z.strictObject({
+export const ArrowParamsSchema = z.strictObject({
 	from: Vec3Schema.optional(),
 	to: Vec3Schema.optional(),
 	shaftRadius: z.number().positive().optional(),

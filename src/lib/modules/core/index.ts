@@ -1,7 +1,7 @@
-// Core module. Phase 1 scaffold: manifest only; core node types, animations and
-// simulations are added by their own tasks.
+// Core module: groups, text, mesh, camera, light, empty and primitive nodes.
 
 import { defineModule } from '../../core/module/sdk.ts';
+import { coreNodeTypes } from './nodes.ts';
 
 export default defineModule({
 	manifest: {
@@ -13,7 +13,7 @@ export default defineModule({
 		dependencies: {},
 		namespace: 'core'
 	},
-	nodes: [],
+	nodes: coreNodeTypes,
 	expressions: [],
 	animations: [],
 	simulations: [],

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Diagnostic } from '../../../src/lib/core/ir/diagnostics.ts';
 import type { GeometrySpec } from '../../../src/lib/core/ir/types.ts';
-import type { FrameState, RenderItem } from '../../../src/lib/core/scene/frame.ts';
+import { DEFAULT_CAMERA, type FrameState, type RenderItem } from '../../../src/lib/core/scene/frame.ts';
 import { layoutText } from '../../../src/lib/core/text/index.ts';
 import { SceneBinder } from '../../../src/lib/render/threlte/binder.ts';
 import { buildTextMeshGeometry } from '../../../src/lib/render/threlte/textMesh.ts';
@@ -28,7 +28,23 @@ function item(overrides: Partial<RenderItem>): RenderItem {
 }
 
 function frame(items: RenderItem[]): FrameState {
-	return { time: 0, width: 1280, height: 720, background: '#0f172a', items };
+	return {
+		time: 0,
+		width: 1280,
+		height: 720,
+		background: '#0f172a',
+		params: {},
+		camera: {
+			...DEFAULT_CAMERA,
+			position: [...DEFAULT_CAMERA.position],
+			target: [...DEFAULT_CAMERA.target],
+			up: [...DEFAULT_CAMERA.up]
+		},
+		lights: [],
+		items,
+		sim: {},
+		stats: { items: items.length, glyphs: 0, instances: 0 }
+	};
 }
 
 describe('3D text mesh (TEXT-007)', () => {
@@ -95,18 +111,18 @@ describe('scene binder v0 (RENDER-001)', () => {
 					key: 'sphere-a',
 					nodeId: 'sphere-a',
 					geometry: sphere,
-					matrix: matrixFrom([1, 2, 3])
+					world: matrixFrom([1, 2, 3])
 				}),
 				item({
 					key: 'arrow-a',
 					nodeId: 'arrow-a',
 					geometry: arrow,
-					matrix: matrixFrom([-1, 0, 0])
+					world: matrixFrom([-1, 0, 0])
 				}),
 				item({
 					key: 'text-a',
 					nodeId: 'text-a',
-					matrix: matrixFrom([0, 0, 0]),
+					world: matrixFrom([0, 0, 0]),
 					text: {
 						layout: textLayout,
 						fontId: 'vazirmatn',
