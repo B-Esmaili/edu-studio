@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 1,
+  "tools": [
+    {
+      "name": "discover_capabilities",
+      "description": "Search registered nodes, animations, simulations, interactions and operations. Returns compact entries: id, kind, title, summary, tags, mvp.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "modules": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 48
+            }
+          },
+          "kinds": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "node",
+                "animation",
+                "simulation",
+                "interaction",
+                "operation"
+              ]
+            }
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "mvpOnly": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "describe",
+      "description": "Get the input schema, docs, animatable paths, constraints and optional examples for one capability id. Unknown ids return close suggestions.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "includeExamples": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "search_examples",
+      "description": "Find registered module examples by query and optional module. Set includeDocument to get the example scene document.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "module": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "includeDocument": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_scene",
+      "description": "Read a compact summary of the current scene: revision, settings, node tree, animations, parameters, interactions, simulations, and optionally issues and duration.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "include": {
+            "minItems": 1,
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "tree",
+                "animations",
+                "params",
+                "interactions",
+                "simulations",
+                "issues",
+                "settings"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_patch",
+      "description": "The only write tool. Apply atomic ScenePatchOp operations to the current revision. Returns ok, the new revision, generated ids and compact diagnostics. A rejected patch changes nothing.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ops": {
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "description": "ScenePatchOp list (see the patch engine docs)."
+          },
+          "minSeverity": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning"
+            ]
+          }
+        },
+        "required": [
+          "baseRevision",
+          "ops"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "validate_scene",
+      "description": "Validate the current scene (schema, references, semantics, budgets) without rendering. Returns ok, compact issues and stats.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "evaluate_at",
+      "description": "Evaluate node transforms, visibility, opacity and text info at scene time t. Optional nodes list limits the output to node ids.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 36000
+          },
+          "nodes": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 48
+            }
+          }
+        },
+        "required": [
+          "time"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "render_preview",
+      "description": "Render the current scene at time t through the preview renderer. Returns a downscaled image reference, compact issues and stats. Preview after a coherent step, not after every patch.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 36000
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 64,
+            "maximum": 1920
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 64,
+            "maximum": 1080
+          },
+          "contentLocale": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          }
+        },
+        "required": [
+          "time"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

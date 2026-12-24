@@ -75,9 +75,10 @@ const ZONES: ZoneRule[] = [
 		internal: ['core', 'render']
 	},
 	{
+		// Blueprint section 16.3: tool schemas use Zod in src/lib/ai/tools/toolSchemas.ts.
 		name: 'ai',
 		test: inFolder('ai'),
-		packages: ['$app'],
+		packages: ['$app', 'zod'],
 		internal: ['core', 'ai']
 	},
 	{ name: 'ui', test: inFolder('ui'), packages: '*', internal: '*' },

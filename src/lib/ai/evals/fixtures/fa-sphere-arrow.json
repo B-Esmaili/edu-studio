@@ -1,0 +1,85 @@
+{
+  "id": "fa-sphere-arrow",
+  "title": "Persian: sphere, arrow, caption and animation",
+  "locale": "fa",
+  "prompt": "یک کره آبی به نام ball و یک بردار به نام pointer از مبدأ تا (2, 1, 0) اضافه کن. یک عنوان دو زبانه بنویس و نوک بردار را در 2 ثانیه به (3, 1, 0) حرکت بده.",
+  "script": [
+    [
+      {
+        "type": "toolCall",
+        "id": "call_1",
+        "name": "apply_patch",
+        "arguments": {
+          "baseRevision": 1,
+          "ops": [
+            {
+              "op": "addNode",
+              "node": {
+                "id": "ball",
+                "type": "primitive.sphere",
+                "props": { "radius": 0.5 },
+                "material": { "color": "#60a5fa" }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "pointer",
+                "type": "primitive.arrow",
+                "props": { "from": [0, 0, 0], "to": [2, 1, 0] }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "caption",
+                "type": "core.text",
+                "space": "screen",
+                "props": {
+                  "text": {
+                    "localized": {
+                      "en": { "text": "Sphere and vector" },
+                      "fa": { "text": "کره و بردار" }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "op": "addAnimation",
+              "animation": {
+                "id": "pointer-tip",
+                "target": "pointer",
+                "kind": "keys",
+                "property": "props.to",
+                "keys": [
+                  { "at": 0, "to": [2, 1, 0] },
+                  { "at": 1, "to": [3, 1, 0] }
+                ],
+                "start": 0,
+                "duration": 2
+              }
+            }
+          ]
+        }
+      },
+      { "type": "done", "stopReason": "tool_calls" }
+    ],
+    [
+      { "type": "text", "delta": "کره آبی، بردار و عنوان دو زبانه را اضافه کردم و نوک بردار را در ۲ ثانیه به (3, 1, 0) حرکت دادم." },
+      { "type": "done", "stopReason": "stop" }
+    ]
+  ],
+  "assertions": [
+    { "type": "stopReason", "value": "final" },
+    { "type": "noErrorIssues" },
+    { "type": "nodeCount", "nodeType": "primitive.sphere", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "primitive.arrow", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "core.text", "min": 1, "max": 1 },
+    { "type": "textContains", "locale": "fa", "value": "کره و بردار" },
+    { "type": "textContains", "locale": "en", "value": "Sphere and vector" },
+    { "type": "animationForNodeType", "nodeType": "primitive.arrow", "property": "props.to" },
+    { "type": "toolUsed", "name": "apply_patch" },
+    { "type": "maxTurns", "value": 2 }
+  ]
+}
