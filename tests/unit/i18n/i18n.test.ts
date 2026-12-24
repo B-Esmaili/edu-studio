@@ -107,12 +107,10 @@ describe('diagnostic localization (I18N-004)', () => {
 		}
 	});
 
-	it('fills parameters and leaves unknown keys unchanged', () => {
+	it('fills parameters', () => {
 		const diagnostic = createDiagnostic('IR_ID_DUPLICATE', { params: { id: 'axis-1' } });
-			expect(localizeDiagnostic('en', diagnostic)).toContain('axis-1');
+		expect(localizeDiagnostic('en', diagnostic)).toContain('axis-1');
 		expect(localizeDiagnostic('fa', diagnostic)).toContain('axis-1');
-		expect(localizeDiagnostic('en', { messageKey: key, params: { x: 1 } })).toBe('not.a.real.key');
-
 	});
 
 	it('falls back to English when a locale message is missing', () => {

@@ -60,9 +60,13 @@ export interface ValidationNodeType {
 	schema: ValidationSchema;
 }
 
+export interface ValidationSimulationOutput {
+	path: string;
+}
+
 export interface ValidationSimulationType {
 	/** Output paths this simulation type provides, e.g. "body.position". */
-	outputs?: readonly string[];
+	outputs?: readonly (string | ValidationSimulationOutput)[];
 }
 
 export interface ValidationRegistry {
@@ -223,12 +227,14 @@ function checkSimRef(ctx: CheckContext, simId: string, outputPath: string, path:
 		return;
 	}
 	if (simType?.outputs) {
-		const known = simType.outputs.some(
-			(output) =>
-				outputPath === output ||
-				outputPath.startsWith(`${output}.`) ||
-				outputPath.startsWith(`${output}[`)
-		);
+		const known = simType.outputs.some((output) => {
+			const base = typeof output === 'string' ? output : output.path;
+			return (
+				outputPath === base ||
+				outputPath.startsWith(`${base}.`) ||
+				outputPath.startsWith(`${base}[`)
+			);
+		});
 		if (!known) {
 			report(ctx, 'SIM_OUTPUT_UNKNOWN', {
 				path: `${path}/$sim/path`,
