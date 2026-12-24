@@ -1,0 +1,298 @@
+[
+	{
+		"name": "salam",
+		"text": "سلام",
+		"lang": "fa",
+		"dir": "rtl",
+		"glyphCount": 3,
+		"visualRuns": [
+			"rtl:سلام"
+		],
+		"width": 1.9858,
+		"keyGlyphs": [
+			{
+				"gid": 718,
+				"advance": 0.59473,
+				"cluster": 3
+			},
+			{
+				"gid": 1302,
+				"advance": 0.60254,
+				"cluster": 1
+			},
+			{
+				"gid": 1218,
+				"advance": 0.78857,
+				"cluster": 0
+			}
+		],
+		"missing": 0
+	},
+	{
+		"name": "greeting",
+		"text": "سلام دنیا",
+		"lang": "fa",
+		"dir": "rtl",
+		"glyphCount": 8,
+		"visualRuns": [
+			"rtl:سلام دنیا"
+		],
+		"width": 3.6426,
+		"keyGlyphs": [
+			{
+				"gid": 1173,
+				"advance": 0.26172,
+				"cluster": 8
+			},
+			{
+				"gid": 1135,
+				"advance": 0.36279,
+				"cluster": 7
+			},
+			{
+				"gid": 1272,
+				"advance": 0.28516,
+				"cluster": 6
+			}
+		],
+		"missing": 0
+	},
+	{
+		"name": "zwnjLine",
+		"text": "می‌روم، پژوهشگر چابک",
+		"lang": "fa",
+		"dir": "rtl",
+		"glyphCount": 20,
+		"visualRuns": [
+			"rtl:می‌روم، پژوهشگر چابک"
+		],
+		"width": 9.1431,
+		"keyGlyphs": [
+			{
+				"gid": 1087,
+				"advance": 0.94189,
+				"cluster": 19
+			},
+			{
+				"gid": 1176,
+				"advance": 0.29492,
+				"cluster": 18
+			},
+			{
+				"gid": 1173,
+				"advance": 0.26172,
+				"cluster": 17
+			}
+		],
+		"missing": 0
+	},
+	{
+		"name": "persianLetters",
+		"text": "پژوهشگر چابک",
+		"lang": "fa",
+		"dir": "rtl",
+		"glyphCount": 12,
+		"visualRuns": [
+			"rtl:پژوهشگر چابک"
+		],
+		"width": 6.0347,
+		"keyGlyphs": [
+			{
+				"gid": 1087,
+				"advance": 0.94189,
+				"cluster": 11
+			},
+			{
+				"gid": 1176,
+				"advance": 0.29492,
+				"cluster": 10
+			},
+			{
+				"gid": 1173,
+				"advance": 0.26172,
+				"cluster": 9
+			}
+		],
+		"missing": 0
+	},
+	{
+		"name": "diacritics",
+		"text": "مُعَلِّم",
+		"lang": "fa",
+		"dir": "rtl",
+		"glyphCount": 7,
+		"visualRuns": [
+			"rtl:مُعَلِّم"
+		],
+		"width": 2.0571,
+		"keyGlyphs": [
+			{
+				"gid": 1265,
+				"advance": 0.63379,
+				"cluster": 7
+			},
+			{
+				"gid": 729,
+				"advance": 0,
+				"cluster": 4
+			},
+			{
+				"gid": 1263,
+				"advance": 0.31787,
+				"cluster": 4
+			}
+		],
+		"missing": 0
+	},
+	{
+		"name": "mixedSentence",
+		"text": "معادله E = mc² است",
+		"lang": "fa",
+		"dir": "rtl",
+		"glyphCount": 18,
+		"visualRuns": [
+			"rtl: است",
+			"ltr:E = mc²",
+			"rtl:معادله "
+		],
+		"width": 8.5605,
+		"keyGlyphs": [
+			{
+				"gid": 1185,
+				"advance": 0.9292,
+				"cluster": 17
+			},
+			{
+				"gid": 1218,
+				"advance": 0.78857,
+				"cluster": 16
+			},
+			{
+				"gid": 681,
+				"advance": 0.23193,
+				"cluster": 15
+			}
+		],
+		"missing": 0
+	},
+	{
+		"name": "digits",
+		"text": "۱۲۳۴۵ 12345",
+		"lang": "fa",
+		"dir": "rtl",
+		"glyphCount": 11,
+		"visualRuns": [
+			"ltr:12345",
+			"rtl: ",
+			"ltr:۱۲۳۴۵"
+		],
+		"width": 5.7104,
+		"keyGlyphs": [
+			{
+				"gid": 521,
+				"advance": 0.56201,
+				"cluster": 6
+			},
+			{
+				"gid": 613,
+				"advance": 0.56201,
+				"cluster": 7
+			},
+			{
+				"gid": 601,
+				"advance": 0.56201,
+				"cluster": 8
+			}
+		],
+		"missing": 0
+	},
+	{
+		"name": "equationLinear",
+		"text": "x = (-b ± √(b² − 4ac)) / 2a",
+		"lang": "en",
+		"dir": "ltr",
+		"glyphCount": 27,
+		"visualRuns": [
+			"ltr:x = (-b ± √(b² − 4ac)) / 2a"
+		],
+		"width": 11.2612,
+		"keyGlyphs": [
+			{
+				"gid": 1315,
+				"advance": 0.49609,
+				"cluster": 0
+			},
+			{
+				"gid": 592,
+				"advance": 0.26855,
+				"cluster": 1
+			},
+			{
+				"gid": 402,
+				"advance": 0.54883,
+				"cluster": 2
+			}
+		],
+		"missing": 0
+	},
+	{
+		"name": "bracket",
+		"text": "سلام (دنیا)",
+		"lang": "fa",
+		"dir": "rtl",
+		"glyphCount": 10,
+		"visualRuns": [
+			"rtl:سلام (دنیا)"
+		],
+		"width": 4.3262,
+		"keyGlyphs": [
+			{
+				"gid": 537,
+				"advance": 0.3418,
+				"cluster": 10
+			},
+			{
+				"gid": 1173,
+				"advance": 0.26172,
+				"cluster": 9
+			},
+			{
+				"gid": 1135,
+				"advance": 0.36279,
+				"cluster": 8
+			}
+		],
+		"missing": 0
+	},
+	{
+		"name": "questionLine",
+		"text": "چرا بردار a به سمت بالا است؟",
+		"lang": "fa",
+		"dir": "rtl",
+		"glyphCount": 27,
+		"visualRuns": [
+			"rtl: به سمت بالا است؟",
+			"ltr:a",
+			"rtl:چرا بردار "
+		],
+		"width": 11.6357,
+		"keyGlyphs": [
+			{
+				"gid": 674,
+				"advance": 0.42578,
+				"cluster": 27
+			},
+			{
+				"gid": 1185,
+				"advance": 0.9292,
+				"cluster": 26
+			},
+			{
+				"gid": 1218,
+				"advance": 0.78857,
+				"cluster": 25
+			}
+		],
+		"missing": 0
+	}
+]
