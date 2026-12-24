@@ -17,7 +17,8 @@ const GOLDEN_PATH = join(
 
 describe('IR JSON Schema golden', () => {
 	it('matches the committed schema file', () => {
-		const expected = readFileSync(GOLDEN_PATH, 'utf8');
+		// Normalize CRLF so the golden comparison is stable on Windows checkouts.
+		const expected = readFileSync(GOLDEN_PATH, 'utf8').replace(/\r\n/g, '\n');
 		expect(JSON.stringify(exportJsonSchema(), null, 2) + '\n').toBe(expected);
 	});
 });

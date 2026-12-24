@@ -14,7 +14,7 @@ import {
 	type ValidationResult,
 	type ValidationStats
 } from '../ir/diagnostics.ts';
-import { SCENE_ID_PATTERN, type NodeTypeId } from '../ir/ids.ts';
+import { COLOR_PATTERN, SCENE_ID_PATTERN, type NodeTypeId } from '../ir/ids.ts';
 import { SceneDocumentSchema } from '../ir/schema.ts';
 import type {
 	AnimationSpec,
@@ -32,8 +32,8 @@ import type {
 	Transform
 } from '../ir/types.ts';
 import { CURRENT_IR_VERSION, SCENE_FORMAT } from '../ir/version.ts';
-import { compileExpression, parameterExprType } from '../expr/index.ts';
-import type { ExprType, FunctionSignature } from '../expr/types.ts';
+import { collectReferences, compileExpression, parameterExprType } from '../expr/index.ts';
+import type { ExprType, FunctionSignature, PathSegment, ReferenceContext } from '../expr/types.ts';
 
 // ---------------------------------------------------------------------------
 // Registry contract used by validation (SDK-001 implements this)
@@ -61,8 +61,11 @@ export interface ValidationNodeType {
 }
 
 export interface ValidationSimulationType {
-	/** Output paths this simulation type provides, e.g. "body.position". */
-	outputs?: readonly string[];
+	/**
+	 * Output paths this simulation type provides. Accepts string paths or SDK
+	 * output definitions (`{ path }`), e.g. "body.position".
+	 */
+	outputs?: readonly unknown[];
 }
 
 export interface ValidationRegistry {
@@ -171,12 +174,23 @@ export function sortDiagnostics(issues: readonly Diagnostic[]): Diagnostic[] {
 // Validation context
 // ---------------------------------------------------------------------------
 
+interface NodeRefEdge {
+	from: string;
+	to: string;
+	path: string;
+}
+
 interface CheckContext {
 	doc: SceneDocument;
 	registry?: ValidationRegistry;
 	issues: Diagnostic[];
 	parameterTypes: Record<string, ExprType>;
 	sims: Map<string, SimulationSpec>;
+	/** Simulation ids -> normalized output paths, when the type is known. */
+	simOutputs: Map<string, { outputs?: readonly string[] }>;
+	nodeById: Map<string, { node: SceneNode; path: string }>;
+	nodeOrder: string[];
+	nodeEdges: NodeRefEdge[];
 }
 
 function report(ctx: CheckContext, code: DiagnosticCode, fields: FieldOptions = {}): void {
@@ -191,21 +205,156 @@ function report(ctx: CheckContext, code: DiagnosticCode, fields: FieldOptions = 
 	ctx.issues.push(diagnostic);
 }
 
+/** Simulation outputs may be strings or SDK output definitions with a path. */
+function normalizeSimOutputs(outputs: readonly unknown[] | undefined): readonly string[] | undefined {
+	if (!outputs) return undefined;
+	const paths: string[] = [];
+	for (const output of outputs) {
+		if (typeof output === 'string') paths.push(output);
+		else if (isRecord(output) && typeof output.path === 'string') paths.push(output.path);
+	}
+	return paths;
+}
+
+/** Infer an expression type from a plain JSON value (props, defaults). */
+function inferStaticType(value: unknown): ExprType {
+	if (typeof value === 'number') return 'number';
+	if (typeof value === 'boolean') return 'boolean';
+	if (typeof value === 'string') return COLOR_PATTERN.test(value) ? 'color' : 'string';
+	if (Array.isArray(value)) {
+		if (value.length === 2 && value.every((part) => typeof part === 'number')) return 'vec2';
+		if (value.length === 3 && value.every((part) => typeof part === 'number')) return 'vec3';
+	}
+	return 'unknown';
+}
+
+/**
+ * Resolve the expression type of a path inside a node (`node[id].<path>` or
+ * `self.<path>`). Returns undefined when the path is not valid.
+ */
+function resolveNodePathType(node: SceneNode, path: readonly PathSegment[]): ExprType | undefined {
+	if (path.length === 0) return 'unknown';
+	const [head, ...tail] = path;
+	if (typeof head !== 'string') return undefined;
+	let base: ExprType | undefined;
+	let rest: readonly PathSegment[] = [];
+
+	switch (head) {
+		case 'props': {
+			if (tail.length === 0) return 'unknown';
+			let current: unknown = node.props ?? {};
+			let walked = 0;
+			for (const segment of tail) {
+				if (current === null || typeof current !== 'object') break;
+				if (typeof segment === 'number') {
+					if (!Array.isArray(current)) break;
+					current = current[segment];
+				} else {
+					current = (current as Record<string, unknown>)[segment];
+				}
+				walked++;
+			}
+			rest = tail.slice(walked);
+			// Missing optional props are accepted with an unknown type.
+			base = current === undefined ? 'unknown' : inferStaticType(current);
+			break;
+		}
+		case 'transform': {
+			const property = tail[0];
+			if (property === 'position' || property === 'rotation') {
+				base = 'vec3';
+				rest = tail.slice(1);
+			} else if (property === 'scale') {
+				// Scale is a number or a vec3.
+				base = 'unknown';
+				rest = tail.slice(1);
+			} else {
+				return undefined;
+			}
+			break;
+		}
+		case 'opacity':
+			base = 'number';
+			rest = tail;
+			break;
+		case 'visible':
+			base = 'boolean';
+			rest = tail;
+			break;
+		case 'material': {
+			const property = tail[0];
+			if (property === 'color') {
+				base = 'color';
+				rest = tail.slice(1);
+			} else if (property === 'opacity') {
+				base = 'number';
+				rest = tail.slice(1);
+			} else {
+				return undefined;
+			}
+			break;
+		}
+		case 'id':
+		case 'type':
+		case 'space':
+			base = 'string';
+			rest = tail;
+			break;
+		case 'children':
+		case 'meta':
+			return 'unknown';
+		default:
+			return undefined;
+	}
+
+	for (const segment of rest) {
+		if (base === 'vec2' || base === 'vec3') {
+			if (typeof segment !== 'number') return undefined;
+			base = 'number';
+		} else if (base === 'string') {
+			if (typeof segment !== 'number') return undefined;
+			base = 'string';
+		} else {
+			return 'unknown';
+		}
+	}
+	return base;
+}
+
+function makeReferenceContext(ctx: CheckContext, owner?: SceneNode): ReferenceContext {
+	return {
+		nodeIds: new Set(ctx.nodeById.keys()),
+		nodePathType: (nodeId, path) => {
+			const entry = ctx.nodeById.get(nodeId);
+			return entry ? resolveNodePathType(entry.node, path) : undefined;
+		},
+		selfPathType: (path) => (owner ? resolveNodePathType(owner, path) : undefined),
+		sims: ctx.simOutputs
+	};
+}
+
 function checkExpression(
 	ctx: CheckContext,
 	source: string,
 	path: string,
 	expected?: ExprType | readonly ExprType[],
-	variables?: Record<string, ExprType>
+	variables?: Record<string, ExprType>,
+	owner?: SceneNode
 ): void {
 	const compiled = compileExpression(source, {
 		path,
 		...(expected !== undefined ? { expected } : {}),
 		parameters: ctx.parameterTypes,
 		...(variables !== undefined ? { variables } : {}),
-		functionLookup: (name) => ctx.registry?.getExpressionFunction?.(name)
+		functionLookup: (name) => ctx.registry?.getExpressionFunction?.(name),
+		references: makeReferenceContext(ctx, owner)
 	});
 	ctx.issues.push(...compiled.issues);
+	if (compiled.ast && owner) {
+		for (const reference of collectReferences(compiled.ast).nodeRefs) {
+			ctx.nodeEdges.push({ from: owner.id, to: reference.nodeId, path });
+		}
+	}
 }
 
 function checkSimRef(ctx: CheckContext, simId: string, outputPath: string, path: string): void {
@@ -214,7 +363,7 @@ function checkSimRef(ctx: CheckContext, simId: string, outputPath: string, path:
 		report(ctx, 'IR_REF_MISSING', { path: `${path}/$sim/sim`, params: { id: simId } });
 		return;
 	}
-	const simType = ctx.registry?.getSimulationType?.(simulation.type);
+	const outputs = ctx.simOutputs.get(simId)?.outputs;
 	if (!outputPath) {
 		report(ctx, 'SIM_OUTPUT_UNKNOWN', {
 			path: `${path}/$sim/path`,
@@ -222,8 +371,8 @@ function checkSimRef(ctx: CheckContext, simId: string, outputPath: string, path:
 		});
 		return;
 	}
-	if (simType?.outputs) {
-		const known = simType.outputs.some(
+	if (outputs) {
+		const known = outputs.some(
 			(output) =>
 				outputPath === output ||
 				outputPath.startsWith(`${output}.`) ||
@@ -253,18 +402,19 @@ function walkBindings(
 	path: string,
 	expected?: ExprType | readonly ExprType[],
 	variables?: Record<string, ExprType>,
+	owner?: SceneNode,
 	depth = 0
 ): void {
 	if (value === null || typeof value !== 'object' || depth > 32) return;
 	if (Array.isArray(value)) {
 		for (let i = 0; i < value.length; i++) {
-			walkBindings(ctx, value[i], `${path}/${i}`, undefined, undefined, depth + 1);
+			walkBindings(ctx, value[i], `${path}/${i}`, undefined, undefined, owner, depth + 1);
 		}
 		return;
 	}
 	const record = value as Record<string, unknown>;
 	if (typeof record.$expr === 'string') {
-		checkExpression(ctx, record.$expr, path, expected, variables);
+		checkExpression(ctx, record.$expr, path, expected, variables, owner);
 		return;
 	}
 	if (isRecord(record.$sim)) {
@@ -276,14 +426,14 @@ function walkBindings(
 		return;
 	}
 	for (const [key, child] of Object.entries(record)) {
-		walkBindings(ctx, child, `${path}/${key}`, undefined, undefined, depth + 1);
+		walkBindings(ctx, child, `${path}/${key}`, undefined, undefined, owner, depth + 1);
 	}
 }
 
-function walkTransform(ctx: CheckContext, transform: Transform, path: string): void {
-	walkBindings(ctx, transform.position, `${path}/position`, 'vec3');
-	walkBindings(ctx, transform.rotation, `${path}/rotation`, 'vec3');
-	walkBindings(ctx, transform.scale, `${path}/scale`, ['number', 'vec3']);
+function walkTransform(ctx: CheckContext, transform: Transform, path: string, owner?: SceneNode): void {
+	walkBindings(ctx, transform.position, `${path}/position`, 'vec3', undefined, owner);
+	walkBindings(ctx, transform.rotation, `${path}/rotation`, 'vec3', undefined, owner);
+	walkBindings(ctx, transform.scale, `${path}/scale`, ['number', 'vec3'], undefined, owner);
 }
 
 function walkCurve(ctx: CheckContext, curve: CurveSpec, path: string): void {
@@ -352,6 +502,54 @@ function animatablePathsFor(node: SceneNode, registry?: ValidationRegistry): Set
 	return new Set([...CORE_ANIMATABLE, ...(nodeType.animatable ?? [])]);
 }
 
+/**
+ * Report cycles in the node expression graph (EXPR_CYCLE). An edge from A to B
+ * means a binding on A reads node["B"]. Deterministic: nodes are visited in
+ * document order and edges in collection order.
+ */
+function checkExpressionCycles(ctx: CheckContext): void {
+	const adjacency = new Map<string, NodeRefEdge[]>();
+	for (const edge of ctx.nodeEdges) {
+		if (!ctx.nodeById.has(edge.to)) continue;
+		const list = adjacency.get(edge.from);
+		if (list) list.push(edge);
+		else adjacency.set(edge.from, [edge]);
+	}
+
+	const state = new Map<string, 0 | 1 | 2>();
+	const stack: string[] = [];
+	const reported = new Set<string>();
+
+	const visit = (id: string): void => {
+		state.set(id, 1);
+		stack.push(id);
+		for (const edge of adjacency.get(id) ?? []) {
+			const targetState = state.get(edge.to) ?? 0;
+			if (targetState === 1) {
+				const start = stack.indexOf(edge.to);
+				const cycle = [...stack.slice(start), edge.to].join(' -> ');
+				if (!reported.has(cycle)) {
+					reported.add(cycle);
+					report(ctx, 'EXPR_CYCLE', {
+						path: edge.path,
+						nodeId: id,
+						params: { cycle },
+						hint: `Remove one reference in the cycle: ${cycle}.`
+					});
+				}
+			} else if (targetState === 0) {
+				visit(edge.to);
+			}
+		}
+		stack.pop();
+		state.set(id, 2);
+	};
+
+	for (const id of ctx.nodeOrder) {
+		if ((state.get(id) ?? 0) === 0) visit(id);
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Validation entry point
 // ---------------------------------------------------------------------------
@@ -399,13 +597,24 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 	doc.simulations.forEach((simulation) => {
 		if (!sims.has(simulation.id)) sims.set(simulation.id, simulation);
 	});
+	const simOutputs = new Map<string, { outputs?: readonly string[] }>();
+	doc.simulations.forEach((simulation) => {
+		if (simOutputs.has(simulation.id)) return;
+		const simType = registry?.getSimulationType?.(simulation.type);
+		const outputs = normalizeSimOutputs(simType?.outputs);
+		simOutputs.set(simulation.id, outputs ? { outputs } : {});
+	});
 
 	const ctx: CheckContext = {
 		doc,
 		registry,
 		issues: [],
 		parameterTypes,
-		sims
+		sims,
+		simOutputs,
+		nodeById: new Map(),
+		nodeOrder: [],
+		nodeEdges: []
 	};
 
 	// --- IDs and node tree ------------------------------------------------
@@ -424,7 +633,7 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 	};
 
 	const nodeEntries: { node: SceneNode; path: string }[] = [];
-	const nodeById = new Map<string, { node: SceneNode; path: string }>();
+	const nodeById = ctx.nodeById;
 	const paramIds = new Set<string>();
 	const animationIds = new Set<string>();
 	const timelineGroupIds = new Set<string>();
@@ -465,6 +674,7 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 		registerId(node.id, `${path}/id`);
 		const entry = { node, path };
 		nodeEntries.push(entry);
+		ctx.nodeOrder.push(node.id);
 		if (!nodeById.has(node.id)) nodeById.set(node.id, entry);
 		if (node.children) {
 			const nextAncestors = new Set(ancestors);
@@ -590,14 +800,14 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 			}
 		}
 
-		walkBindings(ctx, node.visible, `${path}/visible`, 'boolean');
-		walkBindings(ctx, node.opacity, `${path}/opacity`, 'number');
-		if (node.transform) walkTransform(ctx, node.transform, `${path}/transform`);
+		walkBindings(ctx, node.visible, `${path}/visible`, 'boolean', undefined, node);
+		walkBindings(ctx, node.opacity, `${path}/opacity`, 'number', undefined, node);
+		if (node.transform) walkTransform(ctx, node.transform, `${path}/transform`, node);
 		if (node.material) {
-			walkBindings(ctx, node.material.color, `${path}/material/color`, 'color');
-			walkBindings(ctx, node.material.opacity, `${path}/material/opacity`, 'number');
+			walkBindings(ctx, node.material.color, `${path}/material/color`, 'color', undefined, node);
+			walkBindings(ctx, node.material.opacity, `${path}/material/opacity`, 'number', undefined, node);
 		}
-		walkBindings(ctx, node.props, `${path}/props`);
+		walkBindings(ctx, node.props, `${path}/props`, undefined, undefined, node);
 	}
 
 	// --- Animations --------------------------------------------------------
@@ -793,6 +1003,9 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 	if (registry) {
 		ctx.issues.push(...registry.resolve(doc.modules).issues);
 	}
+
+	// --- Expression cycles between nodes ----------------------------------
+	checkExpressionCycles(ctx);
 
 	// --- Budgets -----------------------------------------------------------
 	const nodeCount = nodeEntries.length;

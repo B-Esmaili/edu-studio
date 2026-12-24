@@ -11,6 +11,7 @@ export * from './builtins.ts';
 export * from './evaluate.ts';
 export * from './lexer.ts';
 export * from './parser.ts';
+export * from './references.ts';
 export * from './typecheck.ts';
 export * from './types.ts';
 

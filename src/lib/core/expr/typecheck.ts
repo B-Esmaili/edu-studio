@@ -1,13 +1,15 @@
-// Static type checker for scene expressions (EXPR-002).
+// Static type checker for scene expressions (EXPR-002, references in EXPR-003).
 // Types: number, boolean, string, vec2, vec3, color. "unknown" comes from
-// dynamic lookups such as node[...] or self[...] and is compatible with all.
+// valid lookups whose type cannot be resolved statically and is compatible
+// with all.
 
 import { createDiagnostic, type Diagnostic } from '../ir/diagnostics.ts';
 import type { ParameterDef } from '../ir/types.ts';
 import { COLOR_PATTERN } from '../ir/ids.ts';
 import type { AstNode } from './ast.ts';
 import { BUILTIN_FUNCTIONS, EXPR_CONSTANTS } from './builtins.ts';
-import type { ExprType, FunctionSignature } from './types.ts';
+import { formatPathSegments, formatReference, staticChain } from './references.ts';
+import type { ExprType, FunctionSignature, PathSegment, ReferenceContext } from './types.ts';
 
 export interface TypeCheckOptions {
 	/** Document path for diagnostics, e.g. "nodes/0/props/end". */
@@ -22,6 +24,8 @@ export interface TypeCheckOptions {
 	functions?: Readonly<Record<string, FunctionSignature>>;
 	/** Registry lookup for namespaced module functions (e.g. "math.cross"). */
 	functionLookup?: (name: string) => FunctionSignature | undefined;
+	/** Static context for self / node[id] / sim[id] references (EXPR-003). */
+	references?: ReferenceContext;
 }
 
 export interface TypeCheckResult {
@@ -161,7 +165,94 @@ export function checkExpression(
 		}
 	};
 
+	const checkReference = (
+		root: 'node' | 'self' | 'sim',
+		segments: readonly PathSegment[]
+	): ExprType => {
+		const references = options.references;
+		const name = formatReference(root, segments);
+
+		if (root === 'self') {
+			if (!references?.selfPathType) return 'unknown';
+			const type = references.selfPathType(segments);
+			if (type === undefined) {
+				diagnostic('EXPR_UNKNOWN_REF', { name }, `Unknown path on self: "${name}".`);
+				return 'unknown';
+			}
+			return type;
+		}
+
+		const [idSegment, ...rest] = segments;
+		if (typeof idSegment !== 'string') {
+			diagnostic('EXPR_UNKNOWN_REF', { name }, `The ${root} id must be a string.`);
+			return 'unknown';
+		}
+
+		if (root === 'node') {
+			if (references?.nodeIds && !references.nodeIds.has(idSegment)) {
+				diagnostic(
+					'EXPR_UNKNOWN_REF',
+					{ name: `node["${idSegment}"]` },
+					`Unknown node "${idSegment}".`
+				);
+				return 'unknown';
+			}
+			if (rest.length === 0) return 'unknown';
+			if (!references?.nodePathType) return 'unknown';
+			const type = references.nodePathType(idSegment, rest);
+			if (type === undefined) {
+				diagnostic(
+					'EXPR_UNKNOWN_REF',
+					{ name },
+					`Node "${idSegment}" has no path "${formatPathSegments(rest)}".`
+				);
+				return 'unknown';
+			}
+			return type;
+		}
+
+		// sim["id"].<output path>
+		const sim = references?.sims?.get(idSegment);
+		if (references?.sims && !sim) {
+			diagnostic(
+				'EXPR_UNKNOWN_REF',
+				{ name: `sim["${idSegment}"]` },
+				`Unknown simulation "${idSegment}".`
+			);
+			return 'unknown';
+		}
+		if (rest.length === 0) return 'unknown';
+		if (sim?.outputs) {
+			const output = formatPathSegments(rest);
+			const known = sim.outputs.some(
+				(entry) =>
+					output === entry ||
+					output.startsWith(`${entry}.`) ||
+					output.startsWith(`${entry}[`)
+			);
+			if (!known) {
+				diagnostic(
+					'EXPR_UNKNOWN_REF',
+					{ name },
+					`Simulation "${idSegment}" has no output "${output}".`
+				);
+				return 'unknown';
+			}
+		}
+		return references?.simPathType?.(idSegment, rest) ?? 'unknown';
+	};
+
 	const checkNode = (node: AstNode): ExprType => {
+		if (node.kind === 'Member' || node.kind === 'Index') {
+			const chain = staticChain(node);
+			if (
+				chain &&
+				(chain.root === 'node' || chain.root === 'self' || chain.root === 'sim') &&
+				chain.segments.length > 0
+			) {
+				return checkReference(chain.root, chain.segments);
+			}
+		}
 		switch (node.kind) {
 			case 'NumberLiteral':
 				return 'number';
@@ -368,7 +459,7 @@ export function checkExpression(
 			diagnostic('EXPR_UNKNOWN_REF', { name: `parameter.${property}` }, `Unknown parameter "${property}".`);
 			return 'unknown';
 		}
-		// node[id], self.path and sim.* are checked in EXPR-003.
+		// node[id], self.path and sim[id] chains are handled by checkReference.
 		return 'unknown';
 	};
 
