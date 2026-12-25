@@ -34,6 +34,7 @@ import {
 	glyphDiagnostics,
 	layoutText,
 	type FontProvider,
+	type LayoutCache,
 	type LayoutSegment,
 	type TextLayoutData
 } from '../text/index.ts';
@@ -71,6 +72,8 @@ export interface CompileEnv {
 	registry: ModuleRegistry;
 	/** Override budget limits (tests). */
 	limits?: { glyphs?: number };
+	/** Optional em-unit layout cache shared across revisions (TEXT-005). */
+	layoutCache?: LayoutCache;
 }
 
 export interface CompileLimits {
@@ -307,6 +310,7 @@ interface CompileContext {
 	doc: SceneDocument;
 	registry: ModuleRegistry;
 	fonts: FontProvider;
+	layoutCache?: LayoutCache;
 	issues: Diagnostic[];
 	contentLocale: string;
 	digits: 'latin' | 'native';
@@ -491,7 +495,7 @@ function compileText(
 			})
 		);
 	} else {
-		layout = layoutText(ctx.fonts, resolved.text, {
+		const layoutOptions = {
 			lang,
 			dir,
 			fontId,
@@ -501,7 +505,10 @@ function compileText(
 			wrap,
 			...(maxWidthEm !== undefined ? { maxWidth: maxWidthEm } : {}),
 			...(segments !== undefined ? { segments } : {})
-		});
+		};
+		layout = ctx.layoutCache
+			? ctx.layoutCache.layout(ctx.fonts, resolved.text, layoutOptions)
+			: layoutText(ctx.fonts, resolved.text, layoutOptions);
 		ctx.issues.push(
 			...glyphDiagnostics(layout.missing, {
 				path: `${path}/props/text`,
@@ -804,6 +811,7 @@ export function compileScene(input: unknown, env: CompileEnv): CompileResult {
 		doc,
 		registry: env.registry,
 		fonts: env.fonts,
+		layoutCache: env.layoutCache,
 		issues,
 		contentLocale: settings.contentLocale,
 		digits: settings.digits,

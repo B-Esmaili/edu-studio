@@ -1,66 +1,55 @@
 <script lang="ts">
 	import { browser } from '$app/env';
 	import type { SceneDocument } from '#lib/core/ir/types.ts';
-	import type { SceneViewApi } from '#lib/render/threlte/sceneViewApi.ts';
-	import { createSceneRuntime } from '#lib/core/scene/runtime.ts';
+	import { loadSceneDocument } from '#lib/core/scene/load.ts';
 	import { createCoreRegistry } from '#lib/modules/core/registry.ts';
 	import { loadBrowserFontProvider } from '#lib/core/text/loaders/browser.ts';
-	import SceneView from '#lib/render/threlte/SceneView.svelte';
+	import StudioApp from '#lib/ui/studio/StudioApp.svelte';
 	import sliceDocument from '../../tests/fixtures/scenes/phase1-slice.eduscene.json';
 
-	const doc = sliceDocument as unknown as SceneDocument;
+	const registry = createCoreRegistry();
 	const loading = browser
-		? loadBrowserFontProvider().then((fonts) => ({
-				fonts,
-				runtime: createSceneRuntime(doc, { fonts, registry: createCoreRegistry() })
-			}))
+		? (async () => {
+				const fonts = await loadBrowserFontProvider();
+				const loaded = loadSceneDocument(JSON.stringify(sliceDocument), { registry });
+				if (!loaded.ok || !loaded.document) {
+					throw new Error(loaded.issues.map((issue) => issue.code).join(', '));
+				}
+				return { fonts, doc: loaded.document, issues: loaded.issues };
+			})()
 		: new Promise<never>(() => {});
-
-	function handleReady(api: SceneViewApi) {
-		api.renderAt(0);
-	}
 </script>
 
 <main class="preview">
 	{#await loading}
 		<div class="stage"></div>
-	{:then { fonts, runtime }}
-		<div class="stage">
-			<SceneView {fonts} {runtime} onready={handleReady} />
-		</div>
+	{:then initial}
+		<StudioApp fonts={initial.fonts} initialDoc={initial.doc} initialIssues={initial.issues} />
 	{:catch error}
 		<p class="error">{error instanceof Error ? error.message : String(error)}</p>
 	{/await}
 </main>
 
 <style>
-	:global(html),
-	:global(body) {
-		margin: 0;
-		width: 100%;
-		height: 100%;
-		background: #0b1220;
-		font-family: system-ui, 'Segoe UI', sans-serif;
-	}
-
 	.preview {
 		width: 100vw;
-		height: 100vh;
-		height: 100dvh;
+		min-height: 100vh;
+		min-height: 100dvh;
 		display: grid;
-		place-items: center;
-		box-sizing: border-box;
-		padding: 16px;
+		place-items: stretch;
 	}
 
 	.stage {
 		width: min(100%, 1280px);
 		aspect-ratio: 16 / 9;
+		margin-inline: auto;
+		margin-block: 16px;
 		border-radius: 12px;
 		overflow: hidden;
 	}
 
 	.error {
 		color: #fca5a5;
+		padding-inline: 16px;
 	}
 </style>

@@ -499,9 +499,9 @@ src/lib/
     preview/       sceneViewPreview.ts (live SceneView preview)
     prompts/       system.md, sceneGuide.md, persianGuide.md (versioned files)
     providers/     mock.ts, httpProvider.ts
-    evals/         fixtures.ts, run.ts
+    evals/         fixtures.ts, run.ts, live.ts (acceptance scenarios + proxy provider)
   ui/
-    i18n.svelte.ts, components/, studio/, player/
+    i18n.svelte.ts, studio/{StudioApp.svelte,DebugShell.svelte,AiPanel.svelte,tree.ts,persistence.ts}, components/, player/
   assets/          (icons etc.)
 static/
   fonts/           Vazirmatn-Regular.ttf, -Medium.ttf, -Bold.ttf
@@ -2238,7 +2238,7 @@ Rules:
 | 5 | `apply_patch` | `{ baseRevision: number, ops: ScenePatchOp[], minSeverity?: 'error'\|'warning' }` | `{ ok, revision, createdIds?, issues }` | **The only write tool.** Atomic. `baseRevision` must match the current revision. |
 | 6 | `validate_scene` | `{}` | `{ ok, issues, stats }` | Runs schema, reference, semantic and budget validation (no render). |
 | 7 | `evaluate_at` | `{ time: number, nodes?: string[] }` | `{ time, camera, items: [{ key, nodeId, world (TRS), visible, opacity, bounds, text?: {width,height,lines} }], sim?: [{ id, step, outputs }], params }` | Debugging: positions, text sizes, simulation values at time t. Compact, rounded numbers. |
-| 8 | `render_preview` | `{ time: number, width?: number, height?: number, contentLocale?: string }` | `{ image: { ref, mime }, issues, stats, ms }` | Renders through the live `<SceneView>` (`SceneViewApi.renderFrame` + `capture`) and returns a downscaled JPEG (`image.ref`, `image.mime`). The image data stays in the session `previewHistory` for the UI; sending it to the model as an image attachment and showing it in a studio panel are not wired yet. |
+| 8 | `render_preview` | `{ time: number, width?: number, height?: number, contentLocale?: string }` | `{ image: { ref, mime }, issues, stats, ms }` | Renders through the live `<SceneView>` (`SceneViewApi.renderFrame` + `capture`) and returns a downscaled JPEG (`image.ref`, `image.mime`). The image data stays in the session `previewHistory` and the studio assistant panel shows the last preview image; sending it to the model as an image attachment is not wired yet. |
 
 Tool design rules:
 

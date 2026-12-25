@@ -36,7 +36,11 @@ export function createHttpProvider(options: HttpProviderOptions = {}): AiProvide
 				signal: req.signal
 			});
 			if (!response.ok) {
-				throw new Error(`AI proxy failed with status ${response.status}`);
+				const detail = (await response.json().catch(() => null)) as { error?: unknown } | null;
+				const reason = typeof detail?.error === 'string' ? detail.error : '';
+				throw new Error(
+					`AI proxy failed with status ${response.status}${reason ? `: ${reason}` : ''}`
+				);
 			}
 			const payload = (await response.json()) as ProxyResponse;
 			if (payload.error) throw new Error(payload.error);

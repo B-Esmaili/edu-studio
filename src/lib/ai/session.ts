@@ -2,10 +2,24 @@
 // execute tool calls in order, enforce the turn budget, stop on repeated
 // identical error codes, support cancellation, and report usage.
 
-import type { ChatMessage, ModelEvent, TokenUsage, ToolCall } from './provider.ts';
-import type { AiProvider } from './provider.ts';
+import type { CapabilityDescriptor } from '../core/module/sdk.ts';
+import type {
+	AiProvider,
+	ChatMessage,
+	ModelEvent,
+	TokenUsage,
+	ToolCall,
+	ToolDefinition
+} from './provider.ts';
 import { buildSystemPrompt } from './context.ts';
-import type { ToolOutcome, ToolServer } from './tools/toolServer.ts';
+import type { ToolOutcome } from './tools/toolServer.ts';
+
+/** The part of ToolServer the session loop needs (allows wrapper hosts). */
+export interface AiToolHost {
+	readonly toolDefinitions: ToolDefinition[];
+	execute(name: string, input: unknown): Promise<ToolOutcome>;
+	getCapabilityDescriptor(): CapabilityDescriptor;
+}
 
 export const DEFAULT_MAX_TOOL_CALLS = 16;
 export const DEFAULT_REPEATED_ERROR_LIMIT = 3;
@@ -58,7 +72,7 @@ export interface AiTurnResult {
 
 export interface RunAiTurnOptions {
 	provider: AiProvider;
-	tools: ToolServer;
+	tools: AiToolHost;
 	userMessage: string;
 	/** Override the assembled system prompt. */
 	system?: string;

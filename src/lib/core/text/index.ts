@@ -44,4 +44,14 @@ export {
 	type BreakOpportunity
 } from './linebreak.ts';
 export { layoutText, TEXT_LAYOUT_VERSION } from './layout.ts';
+export {
+	createLayoutCache,
+	DEFAULT_LAYOUT_CACHE_BYTES,
+	estimateLayoutBytes,
+	layoutCacheKey,
+	type LayoutCache,
+	type LayoutCacheOptions,
+	type LayoutCacheStats,
+	type PrefixLayoutOptions
+} from './cache.ts';
 export { checkGlyphCoverage, computeUnits, glyphDiagnostics } from './coverage.ts';

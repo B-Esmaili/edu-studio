@@ -24,6 +24,8 @@ Visual goldens are generated only in one pinned environment:
 
 Golden refresh rule: regenerate reference images only with reviewer approval, and note the reason in the commit message.
 
+Note: the `phase1-slice` pixel baseline was refreshed in the Phase 2 UI change (STUDIO-001 debug shell), because the preview area is now narrower than the full viewport.
+
 ## Fonts
 
 Scene fonts are self-hosted TTF files in `static/fonts/` and never loaded from the network at runtime. Checksums are recorded in `src/lib/core/text/fonts/registry.ts` and verified by the browser loader.
@@ -45,6 +47,7 @@ Scene fonts are self-hosted TTF files in `static/fonts/` and never loaded from t
 - `bun run ai-schema:gen` - regenerate the AI tool schema golden (`docs/architecture/schema/ai-tools-v<TOOL_SCHEMA_VERSION>.schema.json`)
 - `bun run golden:update` - regenerate the golden frame files in `tests/fixtures/goldens/`
 - `bun run bench` - expression and text layout timing smoke
+- `bun run ai:live` - live provider acceptance run (P3 exit scenarios; needs `AI_API_KEY` or `OPENAI_API_KEY`; optional `-- --scenario en-scene|fa-scene|repair-injected-error`). Without a key it prints a message and exits 1. The run goes through the same proxy logic as `/api/ai/chat`
 - `bun run build` - production build
 - `bunx playwright test --update-snapshots` - refresh Playwright pixel baselines (reviewer approval required)
 - AI provider settings: private SvelteKit environment variables declared in `src/env.ts` (`defineEnvVars`) and read only in server code through `$app/env/private`. Set `AI_API_KEY` (or `OPENAI_API_KEY`), optional `AI_BASE_URL` (or `OPENAI_BASE_URL`) and optional `AI_MODEL` in `.env` / `.env.local` for development, or in the server environment for production. Without a key, `/api/ai/chat` returns 503 `AI_PROVIDER_NOT_CONFIGURED`. Never put a key in a public variable. See `docs/spike-1-export.md` for export notes

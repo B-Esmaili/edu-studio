@@ -19,6 +19,7 @@
 		"bench": "bun scripts/bench.ts",
 		"schema:gen": "bun scripts/gen-ir-schema.ts",
 		"ai-schema:gen": "bun scripts/gen-ai-tools-schema.ts",
+		"ai:live": "bun scripts/ai-live.ts",
 		"golden:update": "bun scripts/update-goldens.ts"
 	},
 	"devDependencies": {
