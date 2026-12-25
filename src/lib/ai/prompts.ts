@@ -5,7 +5,7 @@ import persianGuide from './prompts/persianGuide.md?raw';
 import sceneGuide from './prompts/sceneGuide.md?raw';
 import system from './prompts/system.md?raw';
 
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 
 export const SYSTEM_PROMPT = system;
 export const SCENE_GUIDE = sceneGuide;
