@@ -691,6 +691,21 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 	}
 	ctx.ownerNodeId = undefined;
 
+	// --- Camera nodes: only one camera can be active (section 9.7) ----------
+	let cameraCount = 0;
+	for (const { node, path } of nodeEntries) {
+		if (node.type !== 'core.camera') continue;
+		cameraCount += 1;
+		if (cameraCount > 1) {
+			report(ctx, 'CAM_MULTIPLE_ACTIVE', {
+				path,
+				nodeId: node.id,
+				params: { id: node.id },
+				hint: 'Use animation targets or camera.focus instead of a second camera node.'
+			});
+		}
+	}
+
 	// --- Expression reference cycles (EXPR_CYCLE) --------------------------
 	const nodeState = new Map<string, 0 | 1 | 2>();
 	const visitStack: string[] = [];

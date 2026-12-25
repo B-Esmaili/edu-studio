@@ -1411,6 +1411,9 @@
           },
           "to": {},
           "from": {},
+          "relative": {
+            "type": "boolean"
+          },
           "start": {
             "type": "number"
           },

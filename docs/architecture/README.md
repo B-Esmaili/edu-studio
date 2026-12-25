@@ -113,7 +113,7 @@ The prompt allows better alternatives if justified. These differ from the prompt
 | Risk | Mitigation |
 |---|---|
 | Math layout is larger than expected | Phase 4 spike with a hard decision point; MVP only needs simple expressions |
-| Video codec support varies by browser | Pre-spike WebCodecs + `mediabunny` in Phase 2; `MediaRecorder` fallback; PNG sequence as last resort |
+| Video codec support varies by browser | Pre-spike WebCodecs + `mediabunny` in Phase 3 (EXPORT-001, done: `docs/spike-1-export.md`); `MediaRecorder` fallback; PNG sequence as last resort |
 | Persian joining breaks during reveal animation | Shaped-cluster reveal with prefix re-shaping (Section 11.5) |
 | Text shaping and layout regress on dependency upgrade | `harfbuzzjs` exact pin; golden shaping fixtures in CI |
 | Contract churn while AI agents work in parallel | Frozen contract files, ADR rule, one writer per contract file (Section 26) |
@@ -353,11 +353,11 @@ flowchart LR
 | **`bidi-js` 1.1.0** | Unicode Bidirectional Algorithm (UAX #9), mirroring, reorder segments | Small, pure, works in browser and tests. Passed spike. | Heuristic `getEmbeddingLevels` default is not suitable for strict cases; we always pass explicit direction. No line breaking. | L1 | In use |
 | **`harfbuzzjs` 1.3.0 (exact pin)** | HarfBuzz shaping: joining, ligatures, marks, GPOS/GSUB, glyph outlines (`glyphToPath`, `glyphToJson`) | The reference shaper. Correct Persian output, measured in spike. | WASM loading needs `optimizeDeps.exclude` and browser-only dynamic import. 1.6.4 failed our samples. Raw TTF/OTF bytes only (no WOFF2). | L1, browser only | In use, pinned |
 | **Vazirmatn 33 (TTF, Regular/Medium/Bold)** | Latin + Persian font | Covers Persian letters, ZWNJ, marks, Persian and Latin digits, common math symbols. OFL license. | Does not cover every math glyph. Not a math font. | Asset | In use, self-hosted in `static/fonts/` |
-| **Zod 4** | Runtime schema validation, TS types, `z.toJSONSchema()` | One source of truth for IR schema: validates documents and generates JSON Schema for AI tools. | Bundle size (about 14 kB gz for core). Schema design must stay serializable (no transforms in schema). | L0 | New, Phase 1 |
+| **Zod 4** | Runtime schema validation, TS types, `z.toJSONSchema()` | One source of truth for the IR schema: validates documents and generates the IR JSON Schema golden. AI tool schemas also use Zod, with their own golden (section 16.3). | Bundle size (about 14 kB gz for core). Schema design must stay serializable (no transforms in schema). | L0 core, and L5 AI tool schemas | In use (core IR and AI tool schemas) |
 | **`earcut`** | Polygon triangulation | Tiny, ISC, battle-tested (used by Three.js). Needed for renderer-neutral extrusion and filled polygons. | 2D polygons only, no holes in 3D. Complex self-intersecting paths need validation. | L1 geometry | New, Phase 3 |
-| **`mediabunny`** | MP4/WebM muxing and WebCodecs encoding helpers (`CanvasSource`, `Output`) | Successor to `mp4-muxer` (deprecated by its author). Handles `VideoFrame` lifecycle, H.264/VP9/AV1, MP4 fast start. | Browser codec availability still varies (H.264 is not universal). No filters. | L4 export | New, Phase 10 (pre-spike in Phase 2) |
+| **`mediabunny`** | MP4/WebM muxing and WebCodecs encoding helpers (`CanvasSource`, `Output`) | Successor to `mp4-muxer` (deprecated by its author). Handles `VideoFrame` lifecycle, H.264/VP9/AV1, MP4 fast start. | Browser codec availability still varies (H.264 is not universal). No filters. | L4 export | In use as a dependency (1.66.8, added for the P3 pre-spike; export pipeline in P10) |
 | **`vitest`** | Unit and integration tests | Native Vite integration. | Browser-mode tests need a provider (Playwright). | Dev | New, Phase 1 |
-| **Playwright (Chromium)** | Browser E2E, visual regression, export checks | Already used for the spike (Chromium 159, SwiftShader). Can drive the app in headless export mode. | GPU/SwiftShader pins required for stable goldens. | Dev | New (as dev dependency), Phase 1 |
+| **Playwright (Chromium)** | Browser E2E, visual regression, export checks | Used for the Phase 0 spike (Chromium 159) and for the P2/P3 goldens and export pre-spike (Chromium 161, SwiftShader). Can drive the app in headless export mode. | GPU/SwiftShader pins required for stable goldens. | Dev | In use |
 
 ### 4.3 Conditional and optional libraries
 
@@ -368,7 +368,7 @@ flowchart LR
 | **Own math typesetter (subset)** | TeX subset → `MathLayout` boxes, glyph runs, rules | Shares the text engine, allows part-level animation, no extra dependency. | Limited coverage; real effort. | Candidate L1 backend | Phase 4/5 spike (MATH-001) |
 | **troika-three-text** | SDF text in 3D, worker-based | Renders joined Persian. | Bundled parser logs 17 unsupported lookups for Vazirmatn; different pipeline from 2D; no shared layout/animation clusters. | **Rejected for scene text** | Decided (spike) |
 | **MSDF/SDF glyph atlas** | Crisp text at any scale, fewer vertices | Good for hundreds of dynamic 3D labels. | Must consume shaped glyph list; atlas memory; quality tuning. | Future, only if glyph mesh is too slow | Revisit after M3 with measurement |
-| **`linebreak` (or own UAX #14 subset)** | Unicode line break opportunities | Persian wraps need break opportunities, not just spaces. | Extra dependency; we can start with a tested subset for spaces, ZWNJ and punctuation. | L1 (if needed) | Phase 2 (TEXT-002) |
+| **`linebreak` (or own UAX #14 subset)** | Unicode line break opportunities | Persian wraps need break opportunities, not just spaces. | Extra dependency; we can start with a tested subset for spaces, ZWNJ and punctuation. | L1 (if needed) | Own subset in use (`core/text/linebreak.ts`, TEXT-004, P2); no dependency added |
 | **Rapier (`@dimforge/rapier3d-compat`)** | Rigid body physics, collisions, joints | Mature, fast, WASM. | WASM size; determinism across builds/browsers is not guaranteed; overkill for kinematics and waves. | Optional physics module only | Phase 11 (PHYS-001 spike) |
 | **ffmpeg.wasm** | Full FFmpeg in browser | Works in every browser, consistent output. | Large WASM core (~25 MB+), slow, CPU encoding only. | Optional fallback | Only if WebCodecs is not available |
 | **ffmpeg (server/CLI)** | Decode/verify exported frames, optional server export | Independent verification of exported video. | Not needed in the browser path. | Dev tool / optional server | Phase 10 |
@@ -409,7 +409,7 @@ flowchart LR
 | `src/lib/core/i18n/**` | `core/util` | UI, three |
 | `src/lib/modules/**` | `core/**` | `render/**`, `ui/**`, `ai/**`, three |
 | `src/lib/render/**` | `core/**`, `three`, `@threlte/*`, Svelte | `modules/*` internals beyond registry |
-| `src/lib/ai/**` | `core/**`, `render/**` (preview only), server APIs | three directly |
+| `src/lib/ai/**` | `core/**`, `render/**` preview API only (`SceneViewApi`), `zod` for tool schemas, server APIs | three directly |
 | `src/lib/ui/**` | everything in `src/lib`, Svelte | — |
 
 ### 5.2 Enforcement
@@ -493,10 +493,13 @@ src/lib/
     overlay/       overlayRenderer.ts, canvasText.ts
     export/        webCodecs.ts, mediaRecorder.ts, compose.ts
   ai/
-    tools/         toolSchemas.ts, toolServer.ts, definitions/
-    prompts/       system.md, sceneGuide.md (versioned files)
-    providers/     provider.ts (interface), httpProvider.ts
-    evals/         fixtures + assertions
+    provider.ts, context.ts, session.ts, round.ts, blankDocument.ts
+    server/        providerConfig.ts, env.ts ($app/env/private), proxy.ts
+    tools/         toolSchemas.ts, toolServer.ts
+    preview/       sceneViewPreview.ts (live SceneView preview)
+    prompts/       system.md, sceneGuide.md, persianGuide.md (versioned files)
+    providers/     mock.ts, httpProvider.ts
+    evals/         fixtures.ts, run.ts
   ui/
     i18n.svelte.ts, components/, studio/, player/
   assets/          (icons etc.)
@@ -1010,7 +1013,7 @@ Patch semantics:
 
 - **Format:** plain JSON UTF-8, file extension `.eduscene.json`, MIME `application/json` (project export later uses a zip).
 - **Stable output:** `serializeDocument(doc)` writes keys in a fixed order and ends with a newline. Two equal documents produce the same bytes, so tests and diffs are stable.
-- **Schema source:** Zod schemas in `core/ir/schema.ts`. `exportJsonSchema(irVersion)` is generated with `z.toJSONSchema()` for AI tools and the public docs. A golden test checks that the generated schema matches the committed `docs/architecture/schema/edu-scene-v1.schema.json`.
+- **Schema source:** Zod schemas in `core/ir/schema.ts`. `exportJsonSchema(irVersion)` is generated with `z.toJSONSchema()` for the public docs and the IR golden. A golden test checks that the generated schema matches the committed `docs/architecture/schema/edu-scene-v1.schema.json`. AI tool schemas do not use this export; they have their own versioned golden (`docs/architecture/schema/ai-tools-v1.schema.json`, section 16.3).
 - **Versioning policy:**
   - `irVersion` is an integer on the document.
   - Additive optional fields: no bump. Old documents stay valid. New readers ignore nothing (unknown props are errors), so older readers still validate with their schema version.
@@ -2185,7 +2188,7 @@ flowchart LR
   Proxy --> LLM
 ```
 
-Decision: the **tool loop executes in the browser**, next to the runtime and renderer. The server route is a thin proxy that holds API keys and forwards streaming requests. Reasons:
+Decision: the **tool loop executes in the browser**, next to the runtime and renderer. The server route is a thin proxy that holds API keys and forwards requests. The current proxy returns one JSON turn per call (`{ text?, toolCalls?, usage? }`); stream pass-through is not built yet. Provider settings are private SvelteKit environment variables, declared in `src/env.ts` with `defineEnvVars` (`AI_API_KEY` or `OPENAI_API_KEY`, optional `AI_BASE_URL` or `OPENAI_BASE_URL`, optional `AI_MODEL`). Only server code reads them, through `$app/env/private` in `src/lib/ai/server/env.ts`. Set them in `.env` / `.env.local` for development, or in the server environment for production. Without a key the route returns 503 `AI_PROVIDER_NOT_CONFIGURED`. Reasons:
 
 - `render_preview` needs the live WebGL renderer. The preview the AI sees is the preview the user sees.
 - Patch → compile → evaluate happens synchronously against the same runtime. No state sync problem between server and client.
@@ -2214,7 +2217,7 @@ A server route `/api/ai/chat` implements this against the chosen provider. Provi
 |---|---|---|
 | System prompt (static, versioned file) | Rules: build scenes with tools, never guess capabilities, use declared modules, set `lang`/`dir` for text, respect budgets, patch atomically, inspect before fixing | under 900 tokens |
 | Capability index | Generated from `registry.capabilityDescriptor().kinds`: one line per type (`id - summary - tags`), grouped by module, filtered by scene modules | under 2500 tokens for core+math |
-| Scene summary | Small `read_scene` result (settings, node tree with types and IDs, params, animations) | under 1200 tokens |
+| Scene summary | Small `read_scene` result (settings, node tree with types and IDs, params, animations); supplied by the `read_scene` tool, not preloaded into the system prompt | under 1200 tokens |
 | On-demand details | Only `describe(id)` results the model asks for (schema + docs + one example) | variable, typically 300–800 tokens per type |
 | User message | The prompt, plus content language | — |
 
@@ -2235,7 +2238,7 @@ Rules:
 | 5 | `apply_patch` | `{ baseRevision: number, ops: ScenePatchOp[], minSeverity?: 'error'\|'warning' }` | `{ ok, revision, createdIds?, issues }` | **The only write tool.** Atomic. `baseRevision` must match the current revision. |
 | 6 | `validate_scene` | `{}` | `{ ok, issues, stats }` | Runs schema, reference, semantic and budget validation (no render). |
 | 7 | `evaluate_at` | `{ time: number, nodes?: string[] }` | `{ time, camera, items: [{ key, nodeId, world (TRS), visible, opacity, bounds, text?: {width,height,lines} }], sim?: [{ id, step, outputs }], params }` | Debugging: positions, text sizes, simulation values at time t. Compact, rounded numbers. |
-| 8 | `render_preview` | `{ time: number, width?: number, height?: number, contentLocale?: string }` | `{ image: { ref, mime }, issues, stats, ms }` | Renders through the real Threlte + overlay pipeline. The model receives a downscaled JPEG/PNG; the full image is shown to the user. |
+| 8 | `render_preview` | `{ time: number, width?: number, height?: number, contentLocale?: string }` | `{ image: { ref, mime }, issues, stats, ms }` | Renders through the live `<SceneView>` (`SceneViewApi.renderFrame` + `capture`) and returns a downscaled JPEG (`image.ref`, `image.mime`). The image data stays in the session `previewHistory` for the UI; sending it to the model as an image attachment and showing it in a studio panel are not wired yet. |
 
 Tool design rules:
 
@@ -2246,7 +2249,7 @@ Tool design rules:
 - **`render_preview` is the only visual tool.** It is not called on every patch; the guide tells the model to preview after completing a coherent step.
 - **Limits.** Max 16 tool calls per user turn by default, configurable. Infinite loops are stopped by the loop budget, not by the model.
 
-Tool schemas are generated from Zod in `src/lib/ai/tools/toolSchemas.ts` and exported as JSON Schema. A golden test checks tool schemas stay stable and under the token budget.
+Tool schemas are generated from Zod in `src/lib/ai/tools/toolSchemas.ts` and exported as JSON Schema. The golden `docs/architecture/schema/ai-tools-v1.schema.json` carries `schemaVersion: 1` (`TOOL_SCHEMA_VERSION`; the file name follows the constant). Regenerate it with `bun run ai-schema:gen`. A golden test checks tool schemas stay stable and under the token budget.
 
 ### 16.4 Example tool interaction
 
@@ -2316,7 +2319,7 @@ Recovery loop (implemented in the AI session, not in the model):
 - **Budgets.** Nodes ≤ 2000, glyphs ≤ 8000 per scene, animations ≤ 200, patch ops ≤ 64, simulation steps ≤ `maxSteps`, expressions ≤ 256 AST nodes. The limits are in the capability descriptor and in the tool docs.
 - **Resource references.** Assets must be registered `AssetRef`s to local files. Remote URLs in scene data are rejected (no AI-chosen network fetches during render or export).
 - **Prompt boundaries.** User text can ask for anything; the system prompt and tool schemas define the only actions. Tool results never contain instructions; model output is treated as data.
-- **Provider keys** live only in the server environment (`.env`), never in the browser bundle.
+- **Provider keys** are private SvelteKit environment variables: declare them in `src/env.ts` with `defineEnvVars`, set them in `.env` / `.env.local` (development) or the server environment (production), and import them only from `$app/env/private` in server code. They are never in the browser bundle. Current names: `AI_API_KEY` or `OPENAI_API_KEY`, optional `AI_BASE_URL` or `OPENAI_BASE_URL`, optional `AI_MODEL`.
 - **Cancellation.** Each turn has an `AbortSignal`.
 
 ### 16.7 Prompts, evals and versioning
@@ -3502,6 +3505,7 @@ Section 26.3.1 Contract files (single writer, Architect approval):
 - `src/lib/core/module/sdk.ts`, `core/text/types.ts`, `core/math/layout.ts`
 - `src/lib/ai/tools/toolSchemas.ts`
 - `docs/architecture/schema/edu-scene-v1.schema.json`
+- `docs/architecture/schema/ai-tools-v1.schema.json` (one versioned AI tool schema golden; regenerate with `bun run ai-schema:gen`)
 - `DIAGNOSTIC_CODES` and its en/fa message keys
 
 Section 26.3.2 Parallel work rules:
@@ -3686,5 +3690,5 @@ Every code has a default severity, an English and a Persian message key, and at 
 - This blueprint is the source of truth for implementation agents. Conflicts with `PLAN.md` phase order are resolved in favor of this document (`PLAN.md` remains the short product summary).
 - Measured facts from `docs/spike-0/README.md` (shaping results, rejected troika, pinned versions, `preserveDrawingBuffer`) are binding.
 - Changes to contracts, dependencies, phase order or milestone acceptance require an ADR and an update to this file in the same change.
-- Next review: end of Phase 2 (M1), with real numbers for the binder, layout cache and AI slice.
+- Next review: before P4 kickoff, with real numbers for the binder, layout cache and AI slice. (The P1/P2 slice is done; P3 AI and export pre-spike items are in place, pending a live-provider run.)
 

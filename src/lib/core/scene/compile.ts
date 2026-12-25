@@ -29,6 +29,7 @@ import type { AstNode } from '../expr/ast.ts';
 import { collectExpressionReferences, parseExpression } from '../expr/index.ts';
 import {
 	DEFAULT_FONT_ID,
+	LINEBREAK_VERSION,
 	TEXT_LAYOUT_VERSION,
 	glyphDiagnostics,
 	layoutText,
@@ -36,7 +37,8 @@ import {
 	type LayoutSegment,
 	type TextLayoutData
 } from '../text/index.ts';
-import type { CameraState, MaterialSide, RenderSpace } from './frame.ts';
+import { compileTimeline, type ResolvedTrack } from '../animation/compile.ts';
+import type { CameraState, MaterialSide, RenderSpace, ResolvedLineMaterial } from './frame.ts';
 import { sortDiagnostics, validateDocument } from './validate.ts';
 
 // ---------------------------------------------------------------------------
@@ -102,6 +104,8 @@ export interface CompiledMaterial {
 	metalness?: number;
 	roughness?: number;
 	emissive?: string;
+	/** Line rendering options (RENDER-006): width in px, dash pattern. */
+	line?: ResolvedLineMaterial;
 }
 
 export interface CompiledText {
@@ -183,6 +187,8 @@ export interface CompiledScene {
 	nodeById: Map<string, CompiledNode>;
 	/** Authored node ids in dependency order (references before readers). */
 	evalOrder: SceneId[];
+	/** Sorted animation tracks (ANIM-001). Evaluation reads only this list. */
+	tracks: ResolvedTrack[];
 	/** Total duration in seconds (explicit settings or latest animation end). */
 	duration: number;
 	resources: CompileResources;
@@ -206,6 +212,19 @@ function literal(value: unknown): CompiledValue {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** JSON with sorted object keys: resource keys must not depend on input key order. */
+function stableJson(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map((entry) => stableJson(entry)).join(',')}]`;
+	if (isRecord(value)) {
+		const keys = Object.keys(value).sort();
+		const parts = keys
+			.filter((key) => value[key] !== undefined)
+			.map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`);
+		return `{${parts.join(',')}}`;
+	}
+	return JSON.stringify(value) ?? 'null';
 }
 
 function emptyStats(): ValidationStats {
@@ -235,18 +254,6 @@ function formatNumber(
 		return latin.replace(/[0-9]/g, (digit) => String.fromCharCode(0x06f0 + Number(digit)));
 	}
 	return latin;
-}
-
-/** Latest animation end in seconds (groups and loops are flattened by ANIM-001). */
-function computeDuration(doc: SceneDocument): number {
-	const explicit = doc.settings.timeline?.duration;
-	if (explicit !== undefined) return explicit;
-	let end = 0;
-	for (const animation of doc.animations) {
-		const finish = animation.start + (animation.delay ?? 0) + animation.duration;
-		if (finish > end) end = finish;
-	}
-	return end;
 }
 
 // ---------------------------------------------------------------------------
@@ -405,7 +412,8 @@ function compileMaterial(
 		depthTest: material?.depthTest ?? true,
 		...(material?.metalness !== undefined ? { metalness: material.metalness } : {}),
 		...(material?.roughness !== undefined ? { roughness: material.roughness } : {}),
-		...(material?.emissive !== undefined ? { emissive: material.emissive } : {})
+		...(material?.emissive !== undefined ? { emissive: material.emissive } : {}),
+		...(material?.line !== undefined ? { line: { ...material.line } } : {})
 	};
 }
 
@@ -445,6 +453,13 @@ function compileText(
 	const lang = resolved.lang ?? typography.lang ?? ctx.contentLocale;
 	const dir = resolved.dir ?? typography.dir ?? 'auto';
 	const align = typography.align ?? 'start';
+	const lineHeight = typography.lineHeight ?? 1.5;
+	const wrap = typography.wrap ?? typography.maxWidth !== undefined;
+	// Typography sizes are local units; the layout works in em units (TEXT-004).
+	const maxWidthEm =
+		typography.maxWidth !== undefined && typography.size > 0
+			? typography.maxWidth / typography.size
+			: undefined;
 	const box: TextBox = props.box ?? {};
 	const segments: LayoutSegment[] | undefined = typography.segments?.map((segment) =>
 		segment.kind === 'math'
@@ -453,10 +468,15 @@ function compileText(
 	);
 	const layoutKey = JSON.stringify({
 		version: TEXT_LAYOUT_VERSION,
+		linebreak: LINEBREAK_VERSION,
 		fontId,
 		weight,
 		lang,
 		dir,
+		align,
+		lineHeight,
+		wrap,
+		maxWidth: maxWidthEm ?? null,
 		text: resolved.text,
 		segments: segments ?? null
 	});
@@ -476,6 +496,10 @@ function compileText(
 			dir,
 			fontId,
 			weight,
+			align,
+			lineHeight,
+			wrap,
+			...(maxWidthEm !== undefined ? { maxWidth: maxWidthEm } : {}),
 			...(segments !== undefined ? { segments } : {})
 		});
 		ctx.issues.push(
@@ -485,6 +509,21 @@ function compileText(
 				strictGlyphs: props.strictGlyphs !== false
 			})
 		);
+		for (const overflow of layout.overflows) {
+			ctx.issues.push(
+				createDiagnostic('TEXT_OVERFLOW', {
+					path: `${path}/props/typography/maxWidth`,
+					nodeId,
+					params: {
+						path: `${path}/props/text`,
+						width: Number((overflow.width * typography.size).toFixed(2))
+					},
+					hint: `Line ${overflow.line + 1} has an unbreakable token wider than maxWidth (${overflow.width.toFixed(
+						2
+					)} em > ${overflow.maxWidth.toFixed(2)} em).`
+				})
+			);
+		}
 		ctx.fontsUsed.add(`${fontId}:${weight}`);
 		ctx.textKeys.add(layoutKey);
 		for (const line of layout.lines) {
@@ -500,9 +539,9 @@ function compileText(
 		weight,
 		size: typography.size,
 		align,
-		lineHeight: typography.lineHeight ?? 1.5,
+		lineHeight,
 		letterSpacing: typography.letterSpacing ?? 0,
-		wrap: typography.wrap ?? typography.maxWidth !== undefined,
+		wrap,
 		anchor: box.anchor ?? [0.5, 0.5],
 		anchorX: box.anchorX ?? 'center',
 		anchorY: box.anchorY ?? 'middle',
@@ -523,7 +562,6 @@ interface CompiledNodes {
 	nodes: CompiledNode[];
 	roots: SceneId[];
 	derivedCount: number;
-	cameraCount: number;
 }
 
 function compileDerivedNode(
@@ -544,7 +582,7 @@ function compileDerivedNode(
 		// Compile bindings inside derived geometry (for example ctx.expr("self.props.*")).
 		props = compileValue(rawProps, `${path}/props`, owner.id, ctx);
 		const geometry = (rawProps as { geometry?: unknown }).geometry;
-		if (geometry !== undefined) ctx.geometryKeys.add(JSON.stringify(geometry));
+		if (geometry !== undefined) ctx.geometryKeys.add(stableJson(geometry));
 	} else {
 		props = compileValue(rawProps, `${path}/props`, owner.id, ctx);
 	}
@@ -571,7 +609,6 @@ function compileNodes(doc: SceneDocument, ctx: CompileContext): CompiledNodes {
 	const roots: SceneId[] = [];
 	const nodeById = new Map<string, CompiledNode>();
 	let derivedCount = 0;
-	let cameraCount = 0;
 
 	const visit = (node: SceneNode, path: string, parentId: SceneId | undefined): void => {
 		const def = ctx.registry.getNodeType(node.type);
@@ -585,7 +622,7 @@ function compileNodes(doc: SceneDocument, ctx: CompileContext): CompiledNodes {
 		} else if (node.type === 'core.mesh') {
 			props = literal(rawProps);
 			const geometry = (rawProps as { geometry?: unknown }).geometry;
-			if (geometry !== undefined) ctx.geometryKeys.add(JSON.stringify(geometry));
+			if (geometry !== undefined) ctx.geometryKeys.add(stableJson(geometry));
 		} else {
 			props = compileValue(rawProps, `${path}/props`, node.id, ctx);
 		}
@@ -608,18 +645,7 @@ function compileNodes(doc: SceneDocument, ctx: CompileContext): CompiledNodes {
 		};
 		if (def?.evaluate) compiled.evaluator = def.evaluate;
 		if (text !== undefined) compiled.text = text;
-		if (node.type === 'core.camera') {
-			cameraCount++;
-			if (cameraCount > 1) {
-				ctx.issues.push(
-					createDiagnostic('CAM_MULTIPLE_ACTIVE', {
-						path,
-						nodeId: node.id,
-						params: { id: node.id }
-					})
-				);
-			}
-		}
+		// A second camera node is reported by validateDocument (CAM_MULTIPLE_ACTIVE).
 
 		// Expand semantic nodes once (derived nodes are renderable leaves).
 		if (def?.expand) {
@@ -661,7 +687,7 @@ function compileNodes(doc: SceneDocument, ctx: CompileContext): CompiledNodes {
 		visit(node, `nodes/${index}`, undefined);
 	});
 
-	return { nodes, roots, derivedCount, cameraCount };
+	return { nodes, roots, derivedCount };
 }
 
 /** Kahn topological sort with document order as the deterministic tie-break. */
@@ -789,6 +815,8 @@ export function compileScene(input: unknown, env: CompileEnv): CompileResult {
 	};
 
 	const compiledNodes = compileNodes(doc, ctx);
+	const timeline = compileTimeline(doc, { registry: env.registry });
+	ctx.issues.push(...timeline.issues);
 	const stats = computeStats(doc, compiledNodes.nodes, ctx, compiledNodes.derivedCount);
 
 	if (ctx.glyphCount > limits.glyphs) {
@@ -816,7 +844,8 @@ export function compileScene(input: unknown, env: CompileEnv): CompileResult {
 		nodes: compiledNodes.nodes,
 		nodeById,
 		evalOrder: buildEvalOrder(compiledNodes.nodes, ctx.refs),
-		duration: computeDuration(doc),
+		tracks: timeline.tracks,
+		duration: timeline.duration,
 		resources: {
 			fonts: [...ctx.fontsUsed].sort(),
 			textKeys: [...ctx.textKeys],

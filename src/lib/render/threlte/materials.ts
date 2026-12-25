@@ -1,8 +1,10 @@
 // Material cache for the binder (RENDER-001): unlit diagrams use
 // MeshBasicMaterial, lit items use MeshStandardMaterial, lines use
-// LineBasicMaterial. Materials are shared by resolved key and refcounted.
+// LineMaterial for Line2 (RENDER-006: width in pixels, dashes). Materials
+// are shared by resolved key and refcounted.
 
 import * as THREE from 'three';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import type { ResolvedMaterial } from '../../core/scene/frame.ts';
 import type { BuiltGeometryKind } from './geometryBridge.ts';
 
@@ -37,7 +39,13 @@ export function materialCacheKey(material: ResolvedMaterial, kind: BuiltGeometry
 		depthTest: material.depthTest,
 		metalness: material.metalness ?? 0,
 		roughness: material.roughness ?? 0.5,
-		emissive: material.emissive ?? '#000000'
+		emissive: material.emissive ?? '#000000',
+		line: {
+			width: material.line?.width ?? 1,
+			dashed: material.line?.dashed ?? false,
+			dashSize: material.line?.dashSize ?? 0.06,
+			gapSize: material.line?.gapSize ?? 0.02
+		}
 	});
 }
 
@@ -47,18 +55,31 @@ const SIDES: Record<ResolvedMaterial['side'], THREE.Side> = {
 	double: THREE.DoubleSide
 };
 
+export interface MaterialResolution {
+	width: number;
+	height: number;
+}
+
 function createMaterial(
 	material: ResolvedMaterial,
-	kind: BuiltGeometryKind
+	kind: BuiltGeometryKind,
+	resolution: MaterialResolution
 ): THREE.Material {
 	const transparent = material.opacity < 1;
 	if (kind === 'line') {
-		return new THREE.LineBasicMaterial({
+		const lineMaterial = new LineMaterial({
 			color: material.color,
 			opacity: material.opacity,
 			transparent,
-			depthTest: material.depthTest
+			depthTest: material.depthTest,
+			linewidth: material.line?.width ?? 1,
+			dashed: material.line?.dashed ?? false,
+			dashSize: material.line?.dashSize ?? 0.06,
+			gapSize: material.line?.gapSize ?? 0.02,
+			worldUnits: false
 		});
+		lineMaterial.resolution.set(resolution.width, resolution.height);
+		return lineMaterial;
 	}
 	if (material.unlit) {
 		return new THREE.MeshBasicMaterial({
@@ -88,11 +109,24 @@ interface CacheEntry {
 
 export class MaterialCache {
 	private readonly entries = new Map<string, CacheEntry>();
+	private resolution: MaterialResolution = { width: 1, height: 1 };
+
+	/** LineMaterial sizes its width in pixels relative to this resolution. */
+	setResolution(width: number, height: number): void {
+		if (width <= 0 || height <= 0) return;
+		if (this.resolution.width === width && this.resolution.height === height) return;
+		this.resolution = { width, height };
+		for (const entry of this.entries.values()) {
+			if (entry.material instanceof LineMaterial) {
+				entry.material.resolution.set(width, height);
+			}
+		}
+	}
 
 	acquire(key: string, material: ResolvedMaterial, kind: BuiltGeometryKind): THREE.Material {
 		let entry = this.entries.get(key);
 		if (!entry) {
-			entry = { material: createMaterial(material, kind), refs: 0 };
+			entry = { material: createMaterial(material, kind, this.resolution), refs: 0 };
 			this.entries.set(key, entry);
 		}
 		entry.refs++;

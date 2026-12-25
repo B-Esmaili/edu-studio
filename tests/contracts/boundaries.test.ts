@@ -77,8 +77,9 @@ const ZONES: ZoneRule[] = [
 	{
 		name: 'ai',
 		test: inFolder('ai'),
-		packages: ['$app'],
-		internal: ['core', 'ai']
+		// zod for tool schemas (docs 16.3); render only for preview (docs 5.1 table).
+		packages: ['$app', 'zod'],
+		internal: ['core', 'ai', 'render']
 	},
 	{ name: 'ui', test: inFolder('ui'), packages: '*', internal: '*' },
 	// Starter demo component is UI layer.
@@ -237,6 +238,9 @@ describe('layer boundaries (docs section 5.1)', () => {
 		expect(checkSource('render/ok.ts', `import { OrbitControls } from '@threlte/extras';`)).toEqual([]);
 		expect(checkSource('ui/ok.svelte', `import { browser } from '$app/env';\nimport x from '#lib/core/i18n/catalog.ts';`)).toEqual([]);
 		expect(checkSource('ai/ok.ts', `import { evaluateFrame } from '#lib/core/scene/evaluate.ts';`)).toEqual([]);
+		expect(checkSource('ai/ok.ts', `import { z } from 'zod';`)).toEqual([]);
+		expect(checkSource('ai/ok.ts', `import type { SceneViewApi } from '#lib/render/threlte/sceneViewApi.ts';`)).toEqual([]);
+		expect(checkSource('ai/bad.ts', `import * as THREE from 'three';`)).toHaveLength(1);
 	});
 
 	it('handles #lib internal imports against the zone rules', () => {

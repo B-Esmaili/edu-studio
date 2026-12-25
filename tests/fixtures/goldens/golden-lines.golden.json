@@ -1,0 +1,616 @@
+{
+  "duration": 3,
+  "frames": [
+    {
+      "summary": {
+        "background": "#0f172a",
+        "camera": {
+          "far": 1000,
+          "fov": 40,
+          "near": 0.1,
+          "position": [
+            0,
+            1.5,
+            6
+          ],
+          "projection": "perspective",
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ],
+          "zoom": 1
+        },
+        "height": 720,
+        "items": [
+          {
+            "geometry": {
+              "kind": "box",
+              "params": {
+                "size": [
+                  2,
+                  1.4,
+                  0.4
+                ]
+              }
+            },
+            "key": "face/shape",
+            "material": {
+              "color": "#60a5fa",
+              "depthTest": true,
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "face",
+            "opacity": 1,
+            "order": 0,
+            "space": "world",
+            "visible": true,
+            "world": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              -1,
+              1
+            ]
+          },
+          {
+            "geometry": {
+              "kind": "polyline",
+              "params": {
+                "closed": false,
+                "points": [
+                  [
+                    -2.4,
+                    -1,
+                    0
+                  ],
+                  [
+                    0,
+                    1.2,
+                    0
+                  ],
+                  [
+                    2.4,
+                    -1,
+                    0
+                  ]
+                ]
+              }
+            },
+            "key": "dash/shape",
+            "material": {
+              "color": "#fbbf24",
+              "depthTest": true,
+              "line": {
+                "dashSize": 0.4,
+                "dashed": true,
+                "gapSize": 0.2,
+                "width": 4
+              },
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "dash",
+            "opacity": 1,
+            "order": 1,
+            "space": "world",
+            "visible": true,
+            "world": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "geometry": {
+              "kind": "line",
+              "params": {
+                "from": [
+                  -2.4,
+                  0,
+                  0
+                ],
+                "to": [
+                  2.4,
+                  0,
+                  0
+                ]
+              }
+            },
+            "key": "axis/shape",
+            "material": {
+              "color": "#e2e8f0",
+              "depthTest": true,
+              "line": {
+                "width": 2
+              },
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "axis",
+            "opacity": 1,
+            "order": 2,
+            "space": "world",
+            "visible": true,
+            "world": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "key": "title",
+            "material": {
+              "color": "#e2e8f0",
+              "depthTest": true,
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "title",
+            "opacity": 1,
+            "order": 3,
+            "space": "screen",
+            "text": {
+              "align": "start",
+              "anchor": [
+                0.06,
+                0.08
+              ],
+              "color": "#e2e8f0",
+              "depth": null,
+              "fontId": "vazirmatn",
+              "layout": {
+                "height": 1.5625,
+                "lines": [
+                  {
+                    "width": 7.803711,
+                    "x": 0,
+                    "y": 1.025391
+                  }
+                ],
+                "overflows": [],
+                "width": 7.803711
+              },
+              "lineHeight": 1.5,
+              "opacity": 1,
+              "size": 34,
+              "weight": 500
+            },
+            "visible": true
+          }
+        ],
+        "lights": [
+          {
+            "color": "#ffffff",
+            "intensity": 1,
+            "key": "default/ambient",
+            "lightType": "ambient"
+          },
+          {
+            "color": "#ffffff",
+            "intensity": 1,
+            "key": "default/directional",
+            "lightType": "directional",
+            "position": [
+              4,
+              6,
+              8
+            ],
+            "target": [
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "params": {},
+        "stats": {
+          "glyphs": 16,
+          "instances": 0,
+          "items": 4
+        },
+        "time": 0,
+        "width": 1280
+      },
+      "time": 0
+    },
+    {
+      "summary": {
+        "background": "#0f172a",
+        "camera": {
+          "far": 1000,
+          "fov": 40,
+          "near": 0.1,
+          "position": [
+            0,
+            1.5,
+            6
+          ],
+          "projection": "perspective",
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ],
+          "zoom": 1
+        },
+        "height": 720,
+        "items": [
+          {
+            "geometry": {
+              "kind": "box",
+              "params": {
+                "size": [
+                  2,
+                  1.4,
+                  0.4
+                ]
+              }
+            },
+            "key": "face/shape",
+            "material": {
+              "color": "#60a5fa",
+              "depthTest": true,
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "face",
+            "opacity": 1,
+            "order": 0,
+            "space": "world",
+            "visible": true,
+            "world": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              -1,
+              1
+            ]
+          },
+          {
+            "geometry": {
+              "kind": "polyline",
+              "params": {
+                "closed": false,
+                "points": [
+                  [
+                    -2.4,
+                    -1,
+                    0
+                  ],
+                  [
+                    0,
+                    1.2,
+                    0
+                  ],
+                  [
+                    2.4,
+                    -1,
+                    0
+                  ]
+                ]
+              }
+            },
+            "key": "dash/shape",
+            "material": {
+              "color": "#fbbf24",
+              "depthTest": true,
+              "line": {
+                "dashSize": 0.4,
+                "dashed": true,
+                "gapSize": 0.2,
+                "width": 4
+              },
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "dash",
+            "opacity": 1,
+            "order": 1,
+            "space": "world",
+            "visible": true,
+            "world": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "geometry": {
+              "kind": "line",
+              "params": {
+                "from": [
+                  -2.4,
+                  0,
+                  0
+                ],
+                "to": [
+                  2.4,
+                  0,
+                  0
+                ]
+              }
+            },
+            "key": "axis/shape",
+            "material": {
+              "color": "#e2e8f0",
+              "depthTest": true,
+              "line": {
+                "width": 2
+              },
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "axis",
+            "opacity": 1,
+            "order": 2,
+            "space": "world",
+            "visible": true,
+            "world": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "key": "title",
+            "material": {
+              "color": "#e2e8f0",
+              "depthTest": true,
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "title",
+            "opacity": 1,
+            "order": 3,
+            "space": "screen",
+            "text": {
+              "align": "start",
+              "anchor": [
+                0.06,
+                0.08
+              ],
+              "color": "#e2e8f0",
+              "depth": null,
+              "fontId": "vazirmatn",
+              "layout": {
+                "height": 1.5625,
+                "lines": [
+                  {
+                    "width": 7.803711,
+                    "x": 0,
+                    "y": 1.025391
+                  }
+                ],
+                "overflows": [],
+                "width": 7.803711
+              },
+              "lineHeight": 1.5,
+              "opacity": 1,
+              "size": 34,
+              "weight": 500
+            },
+            "visible": true
+          }
+        ],
+        "lights": [
+          {
+            "color": "#ffffff",
+            "intensity": 1,
+            "key": "default/ambient",
+            "lightType": "ambient"
+          },
+          {
+            "color": "#ffffff",
+            "intensity": 1,
+            "key": "default/directional",
+            "lightType": "directional",
+            "position": [
+              4,
+              6,
+              8
+            ],
+            "target": [
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "params": {},
+        "stats": {
+          "glyphs": 16,
+          "instances": 0,
+          "items": 4
+        },
+        "time": 1.5,
+        "width": 1280
+      },
+      "time": 1.5
+    }
+  ],
+  "name": "golden-lines",
+  "resources": {
+    "fonts": [
+      "vazirmatn:500"
+    ],
+    "geometryKeys": [
+      "{\"kind\":\"box\",\"params\":{\"size\":[2,1.4,0.4]}}",
+      "{\"kind\":\"polyline\",\"params\":{\"closed\":false,\"points\":[[-2.4,-1,0],[0,1.2,0],[2.4,-1,0]]}}",
+      "{\"kind\":\"line\",\"params\":{\"from\":[-2.4,0,0],\"to\":[2.4,0,0]}}"
+    ],
+    "mathKeys": [],
+    "textKeys": [
+      "{\"version\":\"2\",\"linebreak\":\"1\",\"fontId\":\"vazirmatn\",\"weight\":500,\"lang\":\"en\",\"dir\":\"auto\",\"align\":\"start\",\"lineHeight\":1.5,\"wrap\":false,\"maxWidth\":null,\"text\":\"Lines and dashes\",\"segments\":null}"
+    ]
+  },
+  "tracks": [
+    {
+      "animationId": "turn-dash",
+      "ease": {
+        "name": "linear"
+      },
+      "end": 2,
+      "fill": "hold",
+      "keys": [
+        {
+          "at": 0,
+          "ease": {
+            "name": "linear"
+          },
+          "to": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "ease": {
+            "name": "linear"
+          },
+          "to": [
+            0,
+            0.5,
+            0
+          ]
+        }
+      ],
+      "kind": "keys",
+      "loop": {
+        "count": 2,
+        "mode": "reverse"
+      },
+      "order": 1,
+      "priority": 0,
+      "property": "transform.rotation",
+      "relative": false,
+      "start": 0,
+      "target": "dash"
+    },
+    {
+      "animationId": "fade-face",
+      "ease": {
+        "name": "easeInOutQuad"
+      },
+      "end": 1.75,
+      "fill": "hold",
+      "keys": [
+        {
+          "at": 0,
+          "ease": {
+            "name": "easeInOutQuad"
+          },
+          "to": 0.4
+        },
+        {
+          "at": 1,
+          "ease": {
+            "name": "easeInOutQuad"
+          },
+          "to": 1
+        }
+      ],
+      "kind": "keys",
+      "order": 0,
+      "priority": 0,
+      "property": "opacity",
+      "relative": false,
+      "start": 0.75,
+      "target": "face"
+    }
+  ]
+}

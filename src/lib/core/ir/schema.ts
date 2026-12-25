@@ -524,6 +524,8 @@ export const AnimationSpecSchema = z.strictObject({
 	keys: z.array(KeyframeSchema).optional(),
 	to: z.unknown().optional(),
 	from: z.unknown().optional(),
+	/** Keys/set: values are offsets from the value at track start (ANIM-001). */
+	relative: z.boolean().optional(),
 	start: z.number(),
 	duration: z.number().nonnegative(),
 	delay: z.number().optional(),

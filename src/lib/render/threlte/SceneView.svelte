@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { T, Canvas } from '@threlte/core';
+	import { OrbitControls } from '@threlte/extras';
 	import { WebGLRenderer } from 'three';
 	import type { Diagnostic } from '../../core/ir/diagnostics.ts';
 	import type { FrameState } from '../../core/scene/frame.ts';
@@ -14,9 +15,11 @@
 		frame?: FrameState | null;
 		onerror?: (diagnostic: Diagnostic) => void;
 		onready?: (api: SceneViewApi) => void;
+		/** OrbitControls for the user camera (RENDER-005); adapter state only. */
+		orbit?: boolean;
 	}
 
-	let { fonts, runtime, frame = null, onerror, onready }: Props = $props();
+	let { fonts, runtime, frame = null, onerror, onready, orbit = true }: Props = $props();
 
 	let overlayCanvas = $state<HTMLCanvasElement | undefined>();
 	let api: SceneViewApi | undefined;
@@ -65,6 +68,9 @@
 		<T.PerspectiveCamera makeDefault position={[0, 4, 10]} fov={45} />
 		<T.AmbientLight intensity={1} />
 		<SceneStage {fonts} {runtime} {overlayCanvas} {onerror} onapi={handleApi} />
+		{#if orbit}
+			<OrbitControls enableDamping={false} onchange={() => api?.redraw()} />
+		{/if}
 	</Canvas>
 	<canvas bind:this={overlayCanvas} class="overlay" width="1280" height="720"></canvas>
 </div>

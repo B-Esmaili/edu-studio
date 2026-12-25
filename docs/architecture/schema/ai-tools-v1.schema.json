@@ -1,0 +1,229 @@
+{
+  "schemaVersion": 1,
+  "tools": [
+    {
+      "name": "discover_capabilities",
+      "description": "Search the capability index of the declared modules. Returns ids, titles, summaries and tags.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "modules": {
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "kinds": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "node",
+                "animation",
+                "simulation",
+                "interaction",
+                "operation"
+              ]
+            }
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "mvpOnly": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "describe",
+      "description": "Return the schema, docs, animatable paths, constraints and one example for one capability id.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "includeExamples": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "search_examples",
+      "description": "Search registered module examples by text.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "module": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_scene",
+      "description": "Read the current scene document in compact form (tree, animations, parameters).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "include": {
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "tree",
+                "animations",
+                "params",
+                "interactions",
+                "simulations",
+                "issues",
+                "settings"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_patch",
+      "description": "The only write tool. Send a list of patch ops with baseRevision. Atomic: a failed patch changes nothing.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ops": {
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "minSeverity": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning"
+            ]
+          }
+        },
+        "required": [
+          "baseRevision",
+          "ops"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "validate_scene",
+      "description": "Validate the current scene (schema, references, semantics, budgets) without rendering.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "evaluate_at",
+      "description": "Evaluate the scene at time t and return rounded transforms, bounds and text sizes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "number"
+          },
+          "nodes": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "time"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "render_preview",
+      "description": "Render the scene at time t through the real preview pipeline and return an image.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "number"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 64,
+            "maximum": 1920
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 64,
+            "maximum": 1080
+          },
+          "contentLocale": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "time"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

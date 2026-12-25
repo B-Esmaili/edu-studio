@@ -1,8 +1,13 @@
-// Imperative scene binder v0 (RENDER-001, docs section 17.3). It diffs
-// FrameState.items by stable key, shares geometry and materials through
-// caches, and reports per-item failures without stopping the frame.
+// Imperative scene binder (RENDER-001/002, docs section 17.3). It diffs
+// FrameState.items by stable key: creates missing objects, updates existing
+// ones in place, removes objects that left the frame, shares geometry and
+// materials through refcounted caches, and reports per-item failures without
+// stopping the frame. A failed item leaves no stale object behind.
 
 import * as THREE from 'three';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { createDiagnostic, type Diagnostic } from '../../core/ir/diagnostics.ts';
 import type { FrameState, OverlayFrame, RenderItem, ScreenItem } from '../../core/scene/frame.ts';
 import type { FontProvider } from '../../core/text/index.ts';
@@ -17,11 +22,21 @@ export interface BinderOptions {
 	onError?: (diagnostic: Diagnostic) => void;
 }
 
+/** World objects built by the binder: meshes and Line2 lines (RENDER-006). */
+type BoundObject = THREE.Mesh | Line2;
+
 interface Entry {
-	object: THREE.Mesh | THREE.Line;
+	object: BoundObject;
 	geometryKey: string;
 	materialKey: string;
 	kind: BuiltGeometryKind;
+}
+
+/** Object kind a RenderItem will build, known before building. */
+function expectedKind(item: RenderItem): BuiltGeometryKind {
+	if (item.text) return 'mesh';
+	const kind = (item.geometry as { kind?: string } | undefined)?.kind;
+	return kind === 'line' || kind === 'polyline' ? 'line' : 'mesh';
 }
 
 interface CachedGeometry {
@@ -80,6 +95,7 @@ export class SceneBinder {
 	) {}
 
 	apply(frame: FrameState): void {
+		this.materials.setResolution(frame.width, frame.height);
 		const seen = new Set<string>();
 		const screen: { item: ScreenItem; index: number }[] = [];
 		let screenIndex = 0;
@@ -102,10 +118,13 @@ export class SceneBinder {
 				}
 				continue;
 			}
-			seen.add(item.key);
 			try {
 				this.applyWorldItem(item);
+				seen.add(item.key);
 			} catch (error) {
+				// A failed item must not keep stale content from an earlier frame.
+				const stale = this.entries.get(item.key);
+				if (stale) this.removeEntry(item.key, stale);
 				const detail = error instanceof Error ? error.message : String(error);
 				this.options.onError?.(
 					createDiagnostic('RENDER_ITEM_FAILED', {
@@ -155,7 +174,8 @@ export class SceneBinder {
 			const options = {
 				size: text.size,
 				depth,
-				...(text.align !== undefined ? { align: text.align } : {})
+				...(text.align !== undefined ? { align: text.align } : {}),
+				...(text.lineHeight !== undefined ? { lineHeight: text.lineHeight } : {})
 			};
 			key = `text:${textMeshKey(text.layout, options)}`;
 			build = () => ({
@@ -170,9 +190,9 @@ export class SceneBinder {
 			throw new Error('Item has neither geometry nor text');
 		}
 
-		// Fast path: same geometry content and object kind, only update the
-		// material when the resolved material changed.
-		if (existing && existing.geometryKey === key) {
+		// Fast path: same geometry content and object kind. Keep the object and
+		// its geometry; only swap the material when the resolved material changed.
+		if (existing && existing.geometryKey === key && existing.kind === expectedKind(item)) {
 			const materialKey = materialCacheKey(resolved, existing.kind);
 			if (existing.materialKey !== materialKey) {
 				const material = this.materials.acquire(materialKey, resolved, existing.kind);
@@ -180,38 +200,51 @@ export class SceneBinder {
 				existing.object.material = material;
 				existing.materialKey = materialKey;
 			}
-			this.updateObject(existing.object, item);
+			this.updateObject(existing.object, item, item.visible && resolved.opacity > 0);
 			return;
 		}
+
+		// Slow path: drop the old object (and its cache refs) first, so the new
+		// object acquires clean refcounts. A shared geometry stays alive through
+		// the other objects that still reference it.
+		if (existing) this.removeEntry(item.key, existing);
 
 		const built = this.geometries.acquire(key, build);
-		const materialKey = materialCacheKey(resolved, built.kind);
-		const material = this.materials.acquire(materialKey, resolved, built.kind);
-
-		if (existing && existing.kind === built.kind) {
-			const object = existing.object;
-			this.geometries.release(existing.geometryKey);
-			this.materials.release(existing.materialKey);
-			object.geometry = built.geometry;
-			object.material = material;
-			existing.geometryKey = key;
-			existing.materialKey = materialKey;
-			this.updateObject(object, item);
-			return;
+		let materialKey: string;
+		let material: THREE.Material;
+		try {
+			materialKey = materialCacheKey(resolved, built.kind);
+			material = this.materials.acquire(materialKey, resolved, built.kind);
+		} catch (error) {
+			this.geometries.release(key);
+			throw error;
 		}
 
-		if (existing) this.removeEntry(item.key, existing);
-		const object: THREE.Mesh | THREE.Line =
-			built.kind === 'line'
-				? new THREE.Line(built.geometry, material)
-				: new THREE.Mesh(built.geometry, material);
-		this.scene.add(object);
+		let object: BoundObject;
+		try {
+			if (built.kind === 'line') {
+				if (!(material instanceof LineMaterial)) {
+					throw new Error('Line items need a LineMaterial');
+				}
+				const line = new Line2(built.geometry as LineGeometry, material);
+				// Line2 needs segment distances for dashed rendering.
+				line.computeLineDistances();
+				object = line;
+			} else {
+				object = new THREE.Mesh(built.geometry, material);
+			}
+			this.scene.add(object);
+		} catch (error) {
+			this.geometries.release(key);
+			this.materials.release(materialKey);
+			throw error;
+		}
 		this.entries.set(item.key, { object, geometryKey: key, materialKey, kind: built.kind });
-		this.updateObject(object, item);
+		this.updateObject(object, item, item.visible && resolved.opacity > 0);
 	}
 
-	private updateObject(object: THREE.Mesh | THREE.Line, item: RenderItem): void {
-		object.visible = item.visible;
+	private updateObject(object: BoundObject, item: RenderItem, visible: boolean): void {
+		object.visible = visible;
 		object.renderOrder = item.order ?? 0;
 		object.userData.nodeId = item.nodeId;
 		object.matrixAutoUpdate = false;
@@ -225,6 +258,11 @@ export class SceneBinder {
 
 	get overlayFrame(): OverlayFrame {
 		return this.lastOverlay;
+	}
+
+	/** The scene object bound to an item key, if present. */
+	getObject(key: string): BoundObject | undefined {
+		return this.entries.get(key)?.object;
 	}
 
 	get objectCount(): number {

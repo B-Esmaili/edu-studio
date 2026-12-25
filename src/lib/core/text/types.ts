@@ -79,11 +79,27 @@ export interface TextUnit {
 	end: number;
 }
 
+/** A line whose first token is wider than the wrap width (TEXT-004). */
+export interface TextOverflow {
+	/** Index of the overflowing line in `lines`. */
+	line: number;
+	/** UTF-16 range of the overflowing content in the logical text. */
+	start: number;
+	end: number;
+	text: string;
+	/** Measured width in em units. */
+	width: number;
+	/** Wrap width in em units. */
+	maxWidth: number;
+}
+
 export interface TextLayoutData {
 	lines: LaidOutLine[];
 	width: number;
 	height: number;
 	missing: MissingGlyph[];
+	/** Unbreakable content wider than the wrap width. Empty when nothing overflows. */
+	overflows: TextOverflow[];
 	units: TextUnit[];
 	version: string;
 }
@@ -96,8 +112,14 @@ export interface LayoutTextOptions {
 	/** Font registry id. Default "vazirmatn". */
 	fontId?: string;
 	weight?: number;
-	/** Logical alignment. Applied per line by the multi-line layout (TEXT-004). */
+	/** Logical alignment, applied per line against the base direction. Default "start". */
 	align?: TextAlign;
+	/** Wrap width in em units (typography.maxWidth / typography.size). */
+	maxWidth?: number;
+	/** Wrap lines to maxWidth. Default true when maxWidth is set. */
+	wrap?: boolean;
+	/** Line step multiplier in em units. Default 1.5. */
+	lineHeight?: number;
 	/** Mixed content segments. When absent, the whole text is one text segment. */
 	segments?: readonly LayoutSegment[];
 }

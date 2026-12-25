@@ -150,7 +150,8 @@ function resolveCompiledMaterial(material: CompiledMaterial, env: EvalEnv): Reso
 		depthTest: material.depthTest,
 		...(material.metalness !== undefined ? { metalness: material.metalness } : {}),
 		...(material.roughness !== undefined ? { roughness: material.roughness } : {}),
-		...(material.emissive !== undefined ? { emissive: material.emissive } : {})
+		...(material.emissive !== undefined ? { emissive: material.emissive } : {}),
+		...(material.line !== undefined ? { line: { ...material.line } } : {})
 	};
 }
 
@@ -343,7 +344,8 @@ export function evaluateFrame(
 			size: text.size,
 			color: material.color,
 			opacity: material.opacity,
-			align: text.align
+			align: text.align,
+			lineHeight: text.lineHeight
 		};
 		if (space === 'screen') data.anchor = [text.anchor[0], text.anchor[1]];
 		items.push({

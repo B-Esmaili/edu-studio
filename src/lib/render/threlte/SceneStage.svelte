@@ -32,6 +32,10 @@
 	let lastFrame: FrameState | null = null;
 	let pendingFrame: FrameState | null = null;
 	let disposed = false;
+	// Camera state applied last. OrbitControls (RENDER-005) is adapter state;
+	// the authored camera is applied only when its state changes, so a user
+	// orbit is kept until the document camera changes.
+	let appliedCameraKey: string | null = null;
 
 	const binder = new SceneBinder(threlte.scene, liveFonts, {
 		onOverlay: (frame) => {
@@ -78,7 +82,11 @@
 	function renderNow(frame: FrameState) {
 		if (disposed) return;
 		lastFrame = frame;
-		applyCamera(frame.camera);
+		const cameraKey = JSON.stringify(frame.camera);
+		if (cameraKey !== appliedCameraKey) {
+			applyCamera(frame.camera);
+			appliedCameraKey = cameraKey;
+		}
 		binder.apply(frame);
 		overlayFrame = binder.overlayFrame;
 		threlte.renderer.render(threlte.scene, threlte.camera.current);
@@ -101,6 +109,15 @@
 	function resize() {
 		if (lastFrame) renderNow(lastFrame);
 		else drawOverlay();
+	}
+
+	function redraw() {
+		if (lastFrame) renderNow(lastFrame);
+	}
+
+	function renderFrame(frame: FrameState) {
+		pendingFrame = null;
+		renderNow(frame);
 	}
 
 	function capture(): HTMLCanvasElement | null {
@@ -134,7 +151,7 @@
 		{ stage: threlte.renderStage, autoInvalidate: false }
 	);
 
-	const api: SceneViewApi = { setFrame, renderAt, capture, resize };
+	const api: SceneViewApi = { setFrame, renderFrame, renderAt, capture, resize, redraw };
 	$effect(() => {
 		onapi?.(api);
 	});

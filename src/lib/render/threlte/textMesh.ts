@@ -34,24 +34,22 @@ export function textMeshKey(
 	const glyphs = layout.lines.map((line) =>
 		line.runs.map((run) => run.glyphs.map((glyph) => [glyph.gid, glyph.x, glyph.y]))
 	);
-	return JSON.stringify({ version: layout.version, size, depth, lineHeight, align, glyphs });
-}
-
-function alignOffset(
-	lineDir: 'ltr' | 'rtl',
-	align: 'start' | 'center' | 'end',
-	blockWidth: number,
-	lineWidth: number
-): number {
-	const slack = blockWidth - lineWidth;
-	if (align === 'center') return slack / 2;
-	if (align === 'start') return lineDir === 'rtl' ? slack : 0;
-	return lineDir === 'rtl' ? 0 : slack;
+	const lineOffsets = layout.lines.map((line) => [line.x, line.y]);
+	return JSON.stringify({
+		version: layout.version,
+		size,
+		depth,
+		lineHeight,
+		align,
+		lineOffsets,
+		glyphs
+	});
 }
 
 /**
  * Build one merged extruded mesh for a laid-out text block. The block is
- * centered at the origin in y; lines align logically inside the block width.
+ * centered at the origin in y. Lines use the alignment offsets stored in
+ * `line.x` by the text layout (TEXT-004).
  */
 export function buildTextMeshGeometry(
 	font: LoadedFont,
@@ -61,7 +59,6 @@ export function buildTextMeshGeometry(
 	const size = options.size ?? 1;
 	const depth = options.depth ?? 0.04 * size;
 	const lineHeight = options.lineHeight ?? 1.5;
-	const align = options.align ?? 'start';
 
 	const scale = size / font.upem;
 	const blockWidth = layout.width * size;
@@ -70,8 +67,7 @@ export function buildTextMeshGeometry(
 	const geos: THREE.BufferGeometry[] = [];
 
 	layout.lines.forEach((line, lineIndex) => {
-		const lineWidth = line.width * size;
-		const left = -blockWidth / 2 + alignOffset(line.dir, align, blockWidth, lineWidth);
+		const left = -blockWidth / 2 + line.x * size;
 		const baselineY = totalHeight / 2 - step * lineIndex - size * 0.72;
 
 		for (const run of line.runs) {

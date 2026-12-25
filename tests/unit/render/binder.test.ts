@@ -2,6 +2,8 @@
 // caches, refcounts, error isolation, overlay handoff and 3D glyph meshes.
 
 import * as THREE from 'three';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { describe, expect, it } from 'vitest';
 import type { Diagnostic } from '../../../src/lib/core/ir/diagnostics.ts';
 import type { GeometrySpec } from '../../../src/lib/core/ir/types.ts';
@@ -14,6 +16,13 @@ import { loadTestFonts } from '../text/helpers.ts';
 function matrixFrom(position: [number, number, number]): number[] {
 	const matrix = new THREE.Matrix4().makeTranslation(position[0], position[1], position[2]);
 	return matrix.toArray();
+}
+
+function segmentCount(line: Line2): number {
+	const geometry = line.geometry as unknown as {
+		attributes: { instanceStart: { count: number } };
+	};
+	return geometry.attributes.instanceStart.count;
 }
 
 function item(overrides: Partial<RenderItem>): RenderItem {
@@ -346,12 +355,280 @@ describe('scene binder v0 (RENDER-001)', () => {
 			])
 		);
 		expect(scene.children).toHaveLength(2);
-		expect((scene.children[0] as THREE.Line).isLine).toBe(true);
-		expect((scene.children[0] as THREE.Line).material).toBeInstanceOf(THREE.LineBasicMaterial);
-		const positions = (scene.children[0] as THREE.Line).geometry.getAttribute('position');
-		expect(positions.count).toBe(2);
-		const closed = (scene.children[1] as THREE.Line).geometry.getAttribute('position');
-		expect(closed.count).toBe(4);
+		const line = scene.children[0] as unknown as Line2;
+		expect(line.isLine2).toBe(true);
+		expect(line.material).toBeInstanceOf(LineMaterial);
+		expect(segmentCount(line)).toBe(1);
+		const closedLine = scene.children[1] as unknown as Line2;
+		expect(closedLine.isLine2).toBe(true);
+		expect(segmentCount(closedLine)).toBe(3);
+		binder.dispose();
+	});
+
+	it('uses LineMaterial width, dashes and resolution for lines (RENDER-006)', async () => {
+		const fonts = await loadTestFonts();
+		const scene = new THREE.Scene();
+		const binder = new SceneBinder(scene, fonts);
+		const geometry: GeometrySpec = {
+			kind: 'line',
+			params: { from: [0, 0, 0], to: [3, 0, 0] }
+		};
+		const dashed = item({
+			key: 'dash',
+			nodeId: 'dash',
+			geometry,
+			material: {
+				color: '#ffffff',
+				opacity: 1,
+				unlit: true,
+				side: 'front',
+				depthTest: true,
+				line: { width: 4, dashed: true, dashSize: 0.5, gapSize: 0.25 }
+			}
+		});
+		binder.apply(frame([dashed]));
+		const line = scene.children[0] as unknown as Line2;
+		const material = line.material as LineMaterial;
+		expect(material.linewidth).toBe(4);
+		expect(material.dashed).toBe(true);
+		expect(material.dashSize).toBe(0.5);
+		expect(material.gapSize).toBe(0.25);
+		expect(material.resolution.x).toBe(1280);
+		expect(material.resolution.y).toBe(720);
+
+		// A frame size change updates the shared LineMaterial resolution in place.
+		const resized: FrameState = { ...frame([dashed]), width: 800, height: 600 };
+		binder.apply(resized);
+		expect(binder.getObject('dash')).toBe(line);
+		expect((binder.getObject('dash') as Line2).material).toBe(material);
+		expect(material.resolution.x).toBe(800);
+		expect(material.resolution.y).toBe(600);
+		binder.dispose();
+	});
+});
+
+describe('scene binder full diff (RENDER-002)', () => {
+	it('diffs add, update, keep and remove in one frame transition', async () => {
+		const fonts = await loadTestFonts();
+		const scene = new THREE.Scene();
+		const binder = new SceneBinder(scene, fonts);
+		const line: GeometrySpec = { kind: 'line', params: { from: [0, 0, 0], to: [1, 0, 0] } };
+
+		binder.apply(
+			frame([
+				item({ key: 'a', nodeId: 'a', geometry: { kind: 'box', params: {} }, world: matrixFrom([0, 0, 0]) }),
+				item({ key: 'b', nodeId: 'b', geometry: { kind: 'sphere', params: { radius: 3 } } }),
+				item({ key: 'c', nodeId: 'c', geometry: line })
+			])
+		);
+		const a = binder.getObject('a') as THREE.Mesh;
+		const b = binder.getObject('b') as THREE.Mesh;
+		expect(scene.children).toHaveLength(3);
+		expect(binder.geometryCount).toBe(3);
+		expect(binder.materialCount).toBe(2);
+
+		binder.apply(
+			frame([
+				item({ key: 'a', nodeId: 'a', geometry: { kind: 'box', params: {} }, world: matrixFrom([5, 0, 0]), order: 3 }),
+				item({ key: 'd', nodeId: 'd', geometry: { kind: 'box', params: {} } }),
+				item({ key: 'e', nodeId: 'e', geometry: line })
+			])
+		);
+
+		// a stays the same object, with the new matrix and order.
+		expect(binder.getObject('a')).toBe(a);
+		expect(a.matrix.elements[12]).toBeCloseTo(5, 6);
+		expect(a.renderOrder).toBe(3);
+		// b and c are gone from the scene.
+		expect(scene.children).not.toContain(b);
+		expect(binder.getObject('b')).toBeUndefined();
+		expect(binder.getObject('c')).toBeUndefined();
+		// d reuses the shared box geometry, e is a new line.
+		const d = binder.getObject('d') as THREE.Mesh;
+		const e = binder.getObject('e') as unknown as Line2;
+		expect(d.geometry).toBe(a.geometry);
+		expect(e.isLine2).toBe(true);
+		expect(scene.children).toHaveLength(3);
+		expect(binder.objectCount).toBe(3);
+		// The sphere geometry and its material were disposed; box (a, d) and line (e) stay.
+		expect(binder.geometryCount).toBe(2);
+		expect(binder.materialCount).toBe(2);
+		binder.dispose();
+	});
+
+	it('removes the previous object when an item fails in a later frame', async () => {
+		const fonts = await loadTestFonts();
+		const scene = new THREE.Scene();
+		const errors: Diagnostic[] = [];
+		const binder = new SceneBinder(scene, fonts, {
+			onError: (diagnostic) => errors.push(diagnostic)
+		});
+		binder.apply(frame([item({ key: 'a', nodeId: 'a', geometry: { kind: 'box', params: {} } })]));
+		expect(scene.children).toHaveLength(1);
+
+		binder.apply(
+			frame([
+				item({
+					key: 'a',
+					nodeId: 'a',
+					geometry: { kind: 'arrow', params: { from: [0, 0, 0], to: [0, 0, 0] } }
+				})
+			])
+		);
+		expect(errors.map((error) => error.code)).toEqual(['RENDER_ITEM_FAILED']);
+		expect(scene.children).toHaveLength(0);
+		expect(binder.objectCount).toBe(0);
+		expect(binder.geometryCount).toBe(0);
+		expect(binder.materialCount).toBe(0);
+		binder.dispose();
+	});
+
+	it('hides items with zero opacity without dropping their objects', async () => {
+		const fonts = await loadTestFonts();
+		const scene = new THREE.Scene();
+		const binder = new SceneBinder(scene, fonts);
+		const box: GeometrySpec = { kind: 'box', params: {} };
+		binder.apply(frame([item({ key: 'a', nodeId: 'a', geometry: box, opacity: 1 })]));
+		const mesh = binder.getObject('a') as THREE.Mesh;
+		expect(mesh.visible).toBe(true);
+
+		binder.apply(frame([item({ key: 'a', nodeId: 'a', geometry: box, opacity: 0 })]));
+		expect(binder.getObject('a')).toBe(mesh);
+		expect(mesh.visible).toBe(false);
+		expect((mesh.material as THREE.MeshBasicMaterial).opacity).toBe(0);
+		expect(binder.objectCount).toBe(1);
+		expect(binder.geometryCount).toBe(1);
+		expect(binder.materialCount).toBe(1);
+
+		binder.apply(frame([item({ key: 'a', nodeId: 'a', geometry: box, opacity: 1 })]));
+		expect(binder.getObject('a')).toBe(mesh);
+		expect(mesh.visible).toBe(true);
+		expect((mesh.material as THREE.MeshBasicMaterial).opacity).toBe(1);
+		expect(binder.materialCount).toBe(1);
+		binder.dispose();
+	});
+
+	it('replaces the object when the geometry kind changes and keeps shared geometry alive', async () => {
+		const fonts = await loadTestFonts();
+		const scene = new THREE.Scene();
+		const binder = new SceneBinder(scene, fonts);
+		const box: GeometrySpec = { kind: 'box', params: {} };
+		const line: GeometrySpec = { kind: 'line', params: { from: [0, 0, 0], to: [1, 0, 0] } };
+
+		binder.apply(
+			frame([
+				item({ key: 'a', nodeId: 'a', geometry: box }),
+				item({ key: 'b', nodeId: 'b', geometry: box })
+			])
+		);
+		const meshA = binder.getObject('a') as THREE.Mesh;
+		const meshB = binder.getObject('b') as THREE.Mesh;
+		const sharedGeometry = meshA.geometry;
+		expect(meshB.geometry).toBe(sharedGeometry);
+		expect(binder.geometryCount).toBe(1);
+
+		binder.apply(
+			frame([
+				item({ key: 'a', nodeId: 'a', geometry: line }),
+				item({ key: 'b', nodeId: 'b', geometry: box })
+			])
+		);
+
+		const lineA = binder.getObject('a') as unknown as Line2;
+		expect(lineA).not.toBe(meshA);
+		expect(lineA.isLine2).toBe(true);
+		expect(scene.children).not.toContain(meshA);
+		// b keeps the shared box geometry: it was not disposed when a changed kind.
+		expect(binder.getObject('b')).toBe(meshB);
+		expect(meshB.geometry).toBe(sharedGeometry);
+		expect(binder.objectCount).toBe(2);
+		expect(scene.children).toHaveLength(2);
+		expect(binder.geometryCount).toBe(2);
+		expect(binder.materialCount).toBe(2);
+		binder.dispose();
+	});
+
+	it('updates only the material when only the color changes', async () => {
+		const fonts = await loadTestFonts();
+		const scene = new THREE.Scene();
+		const binder = new SceneBinder(scene, fonts);
+		const box: GeometrySpec = { kind: 'box', params: {} };
+		const material = (color: string) => ({
+			color,
+			opacity: 1,
+			unlit: true,
+			side: 'front' as const,
+			depthTest: true
+		});
+
+		binder.apply(
+			frame([item({ key: 'a', nodeId: 'a', geometry: box, material: material('#ff0000') })])
+		);
+		const mesh = binder.getObject('a') as THREE.Mesh;
+		const geometry = mesh.geometry;
+		const firstMaterial = mesh.material as THREE.MeshBasicMaterial;
+		expect(firstMaterial.color.getHex()).toBe(0xff0000);
+
+		binder.apply(
+			frame([item({ key: 'a', nodeId: 'a', geometry: box, material: material('#00ff00') })])
+		);
+		expect(binder.getObject('a')).toBe(mesh);
+		expect(mesh.geometry).toBe(geometry);
+		const secondMaterial = mesh.material as THREE.MeshBasicMaterial;
+		expect(secondMaterial).not.toBe(firstMaterial);
+		expect(secondMaterial.color.getHex()).toBe(0x00ff00);
+		expect(binder.geometryCount).toBe(1);
+		expect(binder.materialCount).toBe(1);
+		binder.dispose();
+	});
+
+	it('reuses the caches after all objects were removed', async () => {
+		const fonts = await loadTestFonts();
+		const scene = new THREE.Scene();
+		const binder = new SceneBinder(scene, fonts);
+		const box: GeometrySpec = { kind: 'box', params: {} };
+
+		binder.apply(frame([item({ key: 'a', nodeId: 'a', geometry: box })]));
+		const first = binder.getObject('a');
+		binder.apply(frame([]));
+		expect(scene.children).toHaveLength(0);
+		expect(binder.objectCount).toBe(0);
+		expect(binder.geometryCount).toBe(0);
+		expect(binder.materialCount).toBe(0);
+
+		binder.apply(frame([item({ key: 'a', nodeId: 'a', geometry: box })]));
+		expect(binder.objectCount).toBe(1);
+		expect(binder.geometryCount).toBe(1);
+		expect(binder.materialCount).toBe(1);
+		expect(binder.getObject('a')).not.toBe(first);
+		expect(scene.children).toHaveLength(1);
+		binder.dispose();
+	});
+
+	it('drops hidden screen items and multiplies screen opacity', async () => {
+		const fonts = await loadTestFonts();
+		const scene = new THREE.Scene();
+		const binder = new SceneBinder(scene, fonts);
+		const layout = layoutText(fonts, 'سلام', { lang: 'fa' });
+		const screenText = {
+			layout,
+			fontId: 'vazirmatn',
+			weight: 400,
+			size: 32,
+			color: '#fff',
+			opacity: 0.4
+		};
+
+		binder.apply(
+			frame([
+				item({ key: 'hidden', nodeId: 'hidden', space: 'screen', visible: false, text: screenText }),
+				item({ key: 'shown', nodeId: 'shown', space: 'screen', opacity: 0.5, text: screenText })
+			])
+		);
+		const overlay = binder.overlayFrame;
+		expect(overlay.items.map((entry) => entry.key)).toEqual(['shown']);
+		expect(overlay.items[0]!.text.opacity).toBeCloseTo(0.2, 10);
+		expect(scene.children).toHaveLength(0);
 		binder.dispose();
 	});
 });

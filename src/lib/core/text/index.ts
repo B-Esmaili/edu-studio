@@ -10,6 +10,7 @@ export type {
 	TextAlign,
 	TextDirection,
 	TextLayoutData,
+	TextOverflow,
 	TextScript,
 	TextSegmentMath,
 	TextSegmentText,
@@ -37,5 +38,10 @@ export { preflightDocumentFonts } from './fonts/preflight.ts';
 export { baseDirection, normalizeText, resolveScripts, splitByScript } from './itemize.ts';
 export { resolveBidi, type BidiResult, type BidiRun } from './bidi.ts';
 export { shapeRun, type ShapeInput } from './shape.ts';
+export {
+	findBreakOpportunities,
+	LINEBREAK_VERSION,
+	type BreakOpportunity
+} from './linebreak.ts';
 export { layoutText, TEXT_LAYOUT_VERSION } from './layout.ts';
 export { checkGlyphCoverage, computeUnits, glyphDiagnostics } from './coverage.ts';

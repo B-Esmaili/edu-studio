@@ -1,0 +1,113 @@
+{
+  "format": "edu-scene",
+  "irVersion": 1,
+  "id": "8a1c5e70-41d2-4f6b-9d3e-2b7c9a4e5f01",
+  "revision": 1,
+  "defaultLocale": "en",
+  "meta": { "title": "Golden scene: lines, dashes and solid primitives" },
+  "modules": [{ "id": "core", "range": "^1.0.0" }],
+  "settings": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "background": "#0f172a",
+    "timeline": { "duration": 3 }
+  },
+  "parameters": [],
+  "definitions": {},
+  "simulations": [],
+  "animations": [
+    {
+      "id": "fade-face",
+      "target": "face",
+      "kind": "keys",
+      "property": "opacity",
+      "keys": [
+        { "at": 0, "to": 0.4 },
+        { "at": 1, "to": 1 }
+      ],
+      "start": 0.5,
+      "duration": 1,
+      "delay": 0.25,
+      "ease": { "name": "easeInOutQuad" }
+    },
+    {
+      "id": "turn-dash",
+      "target": "dash",
+      "kind": "keys",
+      "property": "transform.rotation",
+      "keys": [
+        { "at": 0, "to": [0, 0, 0] },
+        { "at": 1, "to": [0, 0.5, 0] }
+      ],
+      "start": 0,
+      "duration": 1,
+      "loop": { "count": 2, "mode": "reverse" }
+    }
+  ],
+  "timelineGroups": [
+    {
+      "id": "intro",
+      "mode": "parallel",
+      "start": 0,
+      "children": ["fade-face", "turn-dash"]
+    }
+  ],
+  "interactions": [],
+  "assets": [],
+  "nodes": [
+    {
+      "id": "scene",
+      "type": "core.group",
+      "transform": { "position": [0, 0, 0] },
+      "children": [
+        {
+          "id": "face",
+          "type": "primitive.box",
+          "transform": { "position": [0, 0, -1] },
+          "props": { "size": [2, 1.4, 0.4] },
+          "material": { "color": "#60a5fa", "unlit": true }
+        },
+        {
+          "id": "dash",
+          "type": "primitive.polyline",
+          "props": {
+            "points": [
+              [-2.4, -1, 0],
+              [0, 1.2, 0],
+              [2.4, -1, 0]
+            ],
+            "closed": false
+          },
+          "material": {
+            "color": "#fbbf24",
+            "unlit": true,
+            "line": { "width": 4, "dashed": true, "dashSize": 0.4, "gapSize": 0.2 }
+          }
+        },
+        {
+          "id": "axis",
+          "type": "primitive.line",
+          "props": { "from": [-2.4, 0, 0], "to": [2.4, 0, 0] },
+          "material": { "color": "#e2e8f0", "unlit": true, "line": { "width": 2 } }
+        },
+        {
+          "id": "cam",
+          "type": "core.camera",
+          "props": { "position": [0, 1.5, 6], "target": [0, 0, 0], "fov": 40 }
+        },
+        {
+          "id": "title",
+          "type": "core.text",
+          "space": "screen",
+          "props": {
+            "text": { "text": "Lines and dashes", "lang": "en" },
+            "typography": { "size": 34, "weight": 500, "align": "start", "lang": "en" },
+            "box": { "anchor": [0.06, 0.08] }
+          },
+          "material": { "color": "#e2e8f0", "unlit": true }
+        }
+      ]
+    }
+  ]
+}

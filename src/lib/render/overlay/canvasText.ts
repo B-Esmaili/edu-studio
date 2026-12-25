@@ -105,10 +105,16 @@ export function drawTextLayout(
 
 	let minX = Number.POSITIVE_INFINITY;
 	let maxX = 0;
+	// Alignment is stored per line in `line.x` against the block width. The
+	// anchor `placement.x` sits on the alignment side of the block (start edge
+	// for "start", centre for "center", end edge for "end"), using the
+	// paragraph base direction.
+	const blockWidth = layout.width * size;
+	const baseDir = layout.lines[0]?.dir ?? 'ltr';
+	const anchorOffset = alignOffset(baseDir, align, blockWidth);
 	for (const line of layout.lines) {
 		const lineWidth = line.width * size;
-		const offset = alignOffset(line.dir, align, lineWidth);
-		const lineX = placement.x + offset + line.x * size;
+		const lineX = placement.x + anchorOffset + line.x * size;
 		const baselineY = placement.y + line.y * size;
 		for (const run of line.runs) {
 			drawRun(ctx, font, run, lineX, baselineY, size, paths);

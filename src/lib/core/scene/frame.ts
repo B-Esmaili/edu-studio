@@ -9,6 +9,14 @@ import type { TextLayoutData } from '../text/types.ts';
 export type RenderSpace = 'world' | 'screen';
 export type MaterialSide = 'front' | 'back' | 'double';
 
+/** Line rendering options (RENDER-006): width in pixels, dash pattern in world units. */
+export interface ResolvedLineMaterial {
+	width?: number;
+	dashed?: boolean;
+	dashSize?: number;
+	gapSize?: number;
+}
+
 export interface ResolvedMaterial {
 	color: string;
 	opacity: number;
@@ -18,6 +26,7 @@ export interface ResolvedMaterial {
 	metalness?: number;
 	roughness?: number;
 	emissive?: string;
+	line?: ResolvedLineMaterial;
 }
 
 export interface TextItemData {
@@ -29,6 +38,8 @@ export interface TextItemData {
 	color: string;
 	opacity: number;
 	align?: 'start' | 'center' | 'end';
+	/** Line step multiplier (TEXT-004). Default 1.5. */
+	lineHeight?: number;
 	/** Screen items: normalized 0..1 anchor inside the output size. */
 	anchor?: [number, number];
 	/** World text depth in local units. Default 0.04 * size. */

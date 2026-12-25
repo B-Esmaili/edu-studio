@@ -1,23 +1,24 @@
 # Development environment
 
-Last update: 2026-12-24
+Last update: 2026-12-25
 
 ## Toolchain
 
 | Tool | Version / policy |
 |---|---|
 | Bun | 1.3.14 (package manager and script runner; `bun.lock` is the only lockfile) |
-| SvelteKit / Svelte | 3.2.x / 5.57.x (runes only) |
+| SvelteKit / Svelte | 3.2.x / 5.57.x (runes only; server env via `src/env.ts` and `$app/env/private`) |
 | TypeScript | 6.0.x strict |
 | Vite | 8.3.x |
 | Vitest | 5.1.x unit and contract tests (`bun run test`) |
 | Playwright | 1.66.x (`@playwright/test`); browser tests under `tests/visual/` (`bun run test:visual`) |
+| mediabunny | 1.66.8 (runtime dependency; added for the EXPORT-001 pre-spike, used by the export pipeline in P10) |
 
 ## Visual test browser (pinned)
 
 Visual goldens are generated only in one pinned environment:
 
-- Browser: Chromium from the installed Playwright version. The Phase 0 spike used Chromium 159.
+- Browser: Chromium from the installed Playwright version. The Phase 0 spike used Chromium 159. The P2/P3 goldens and the EXPORT-001 pre-spike use Playwright Chromium 161 (`Chrome/161.0.8219.4`).
 - Renderer flags: `--use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-sandbox` (software WebGL).
 - Record any browser version update together with the golden refresh in the same change.
 
@@ -40,6 +41,11 @@ Scene fonts are self-hosted TTF files in `static/fonts/` and never loaded from t
 - `bun run check` - Svelte + TypeScript diagnostics
 - `bun run test` - unit and contract tests (Node)
 - `bun run test:visual` - Playwright browser tests (starts a dev server on 127.0.0.1:4173); run `bunx playwright install chromium` once on a new machine
+- `bun run schema:gen` - regenerate the IR JSON Schema golden
+- `bun run ai-schema:gen` - regenerate the AI tool schema golden (`docs/architecture/schema/ai-tools-v<TOOL_SCHEMA_VERSION>.schema.json`)
+- `bun run golden:update` - regenerate the golden frame files in `tests/fixtures/goldens/`
 - `bun run bench` - expression and text layout timing smoke
 - `bun run build` - production build
+- `bunx playwright test --update-snapshots` - refresh Playwright pixel baselines (reviewer approval required)
+- AI provider settings: private SvelteKit environment variables declared in `src/env.ts` (`defineEnvVars`) and read only in server code through `$app/env/private`. Set `AI_API_KEY` (or `OPENAI_API_KEY`), optional `AI_BASE_URL` (or `OPENAI_BASE_URL`) and optional `AI_MODEL` in `.env` / `.env.local` for development, or in the server environment for production. Without a key, `/api/ai/chat` returns 503 `AI_PROVIDER_NOT_CONFIGURED`. Never put a key in a public variable. See `docs/spike-1-export.md` for export notes
 - CI runs check, unit and visual jobs (`.github/workflows/ci.yml`).

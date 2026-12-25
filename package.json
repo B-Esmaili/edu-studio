@@ -17,7 +17,9 @@
 		"test": "vitest run",
 		"test:visual": "playwright test",
 		"bench": "bun scripts/bench.ts",
-		"schema:gen": "bun scripts/gen-ir-schema.ts"
+		"schema:gen": "bun scripts/gen-ir-schema.ts",
+		"ai-schema:gen": "bun scripts/gen-ai-tools-schema.ts",
+		"golden:update": "bun scripts/update-goldens.ts"
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.66.1",
@@ -38,6 +40,7 @@
 		"bidi-js": "^1.1.0",
 		"harfbuzzjs": "1.3.0",
 		"katex": "^0.19.1",
+		"mediabunny": "^1.66.8",
 		"three": "^0.188.0",
 		"vazirmatn": "^33.0.3",
 		"zod": "^4.6.7"

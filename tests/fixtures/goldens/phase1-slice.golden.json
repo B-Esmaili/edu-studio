@@ -1,0 +1,343 @@
+{
+  "duration": 0,
+  "frames": [
+    {
+      "summary": {
+        "background": "#0f172a",
+        "camera": {
+          "far": 1000,
+          "fov": 45,
+          "near": 0.1,
+          "position": [
+            0,
+            4,
+            10
+          ],
+          "projection": "perspective",
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ],
+          "zoom": 1
+        },
+        "height": 720,
+        "items": [
+          {
+            "geometry": {
+              "kind": "sphere",
+              "params": {
+                "heightSegments": 24,
+                "radius": 0.7,
+                "widthSegments": 48
+              }
+            },
+            "key": "sphere-a/shape",
+            "material": {
+              "color": "#93c5fd",
+              "depthTest": true,
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "sphere-a",
+            "opacity": 1,
+            "order": 0,
+            "space": "world",
+            "visible": true,
+            "world": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              -1.5,
+              0.2,
+              0,
+              1
+            ]
+          },
+          {
+            "geometry": {
+              "kind": "arrow",
+              "params": {
+                "from": [
+                  0,
+                  0,
+                  0
+                ],
+                "headLength": 0.3,
+                "headRadius": 0.13,
+                "shaftRadius": 0.04,
+                "to": [
+                  2.4,
+                  0.9,
+                  0
+                ]
+              }
+            },
+            "key": "arrow-a/shape",
+            "material": {
+              "color": "#f59e0b",
+              "depthTest": true,
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "arrow-a",
+            "opacity": 1,
+            "order": 1,
+            "space": "world",
+            "visible": true,
+            "world": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              -0.4,
+              0.2,
+              0,
+              1
+            ]
+          },
+          {
+            "key": "title-en",
+            "material": {
+              "color": "#e2e8f0",
+              "depthTest": true,
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "title-en",
+            "opacity": 1,
+            "order": 2,
+            "space": "screen",
+            "text": {
+              "align": "start",
+              "anchor": [
+                0.06,
+                0.07
+              ],
+              "color": "#e2e8f0",
+              "depth": null,
+              "fontId": "vazirmatn",
+              "layout": {
+                "height": 1.5625,
+                "lines": [
+                  {
+                    "width": 8.907715,
+                    "x": 0,
+                    "y": 1.025391
+                  }
+                ],
+                "overflows": [],
+                "width": 8.907715
+              },
+              "lineHeight": 1.5,
+              "opacity": 1,
+              "size": 42,
+              "weight": 500
+            },
+            "visible": true
+          },
+          {
+            "key": "title-fa",
+            "material": {
+              "color": "#fde68a",
+              "depthTest": true,
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "title-fa",
+            "opacity": 1,
+            "order": 3,
+            "space": "screen",
+            "text": {
+              "align": "start",
+              "anchor": [
+                0.96,
+                0.16
+              ],
+              "color": "#fde68a",
+              "depth": null,
+              "fontId": "vazirmatn",
+              "layout": {
+                "height": 1.5625,
+                "lines": [
+                  {
+                    "width": 4.715332,
+                    "x": 0,
+                    "y": 1.025391
+                  }
+                ],
+                "overflows": [],
+                "width": 4.715332
+              },
+              "lineHeight": 1.5,
+              "opacity": 1,
+              "size": 46,
+              "weight": 500
+            },
+            "visible": true
+          },
+          {
+            "key": "label-en",
+            "material": {
+              "color": "#e2e8f0",
+              "depthTest": true,
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "label-en",
+            "opacity": 1,
+            "order": 4,
+            "space": "screen",
+            "text": {
+              "align": "center",
+              "anchor": [
+                0.66,
+                0.54
+              ],
+              "color": "#e2e8f0",
+              "depth": null,
+              "fontId": "vazirmatn",
+              "layout": {
+                "height": 1.5625,
+                "lines": [
+                  {
+                    "width": 3.570801,
+                    "x": 0,
+                    "y": 1.025391
+                  }
+                ],
+                "overflows": [],
+                "width": 3.570801
+              },
+              "lineHeight": 1.5,
+              "opacity": 1,
+              "size": 26,
+              "weight": 400
+            },
+            "visible": true
+          },
+          {
+            "key": "label-fa",
+            "material": {
+              "color": "#fde68a",
+              "depthTest": true,
+              "opacity": 1,
+              "side": "front",
+              "unlit": true
+            },
+            "nodeId": "label-fa",
+            "opacity": 1,
+            "order": 5,
+            "space": "screen",
+            "text": {
+              "align": "center",
+              "anchor": [
+                0.32,
+                0.74
+              ],
+              "color": "#fde68a",
+              "depth": null,
+              "fontId": "vazirmatn",
+              "layout": {
+                "height": 1.5625,
+                "lines": [
+                  {
+                    "width": 2.468262,
+                    "x": 0,
+                    "y": 1.025391
+                  }
+                ],
+                "overflows": [],
+                "width": 2.468262
+              },
+              "lineHeight": 1.5,
+              "opacity": 1,
+              "size": 28,
+              "weight": 400
+            },
+            "visible": true
+          }
+        ],
+        "lights": [
+          {
+            "color": "#ffffff",
+            "intensity": 1,
+            "key": "default/ambient",
+            "lightType": "ambient"
+          },
+          {
+            "color": "#ffffff",
+            "intensity": 1,
+            "key": "default/directional",
+            "lightType": "directional",
+            "position": [
+              4,
+              6,
+              8
+            ],
+            "target": [
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "params": {},
+        "stats": {
+          "glyphs": 47,
+          "instances": 0,
+          "items": 6
+        },
+        "time": 0,
+        "width": 1280
+      },
+      "time": 0
+    }
+  ],
+  "name": "phase1-slice",
+  "resources": {
+    "fonts": [
+      "vazirmatn:400",
+      "vazirmatn:500"
+    ],
+    "geometryKeys": [
+      "{\"kind\":\"sphere\",\"params\":{\"heightSegments\":24,\"radius\":0.7,\"widthSegments\":48}}",
+      "{\"kind\":\"arrow\",\"params\":{\"from\":[0,0,0],\"headLength\":0.3,\"headRadius\":0.13,\"shaftRadius\":0.04,\"to\":[2.4,0.9,0]}}"
+    ],
+    "mathKeys": [],
+    "textKeys": [
+      "{\"version\":\"2\",\"linebreak\":\"1\",\"fontId\":\"vazirmatn\",\"weight\":500,\"lang\":\"en\",\"dir\":\"auto\",\"align\":\"start\",\"lineHeight\":1.5,\"wrap\":false,\"maxWidth\":null,\"text\":\"Sphere and vector a\",\"segments\":null}",
+      "{\"version\":\"2\",\"linebreak\":\"1\",\"fontId\":\"vazirmatn\",\"weight\":500,\"lang\":\"fa\",\"dir\":\"auto\",\"align\":\"start\",\"lineHeight\":1.5,\"wrap\":false,\"maxWidth\":null,\"text\":\"کره و بردار a\",\"segments\":null}",
+      "{\"version\":\"2\",\"linebreak\":\"1\",\"fontId\":\"vazirmatn\",\"weight\":400,\"lang\":\"en\",\"dir\":\"auto\",\"align\":\"center\",\"lineHeight\":1.5,\"wrap\":false,\"maxWidth\":null,\"text\":\"vector a\",\"segments\":null}",
+      "{\"version\":\"2\",\"linebreak\":\"1\",\"fontId\":\"vazirmatn\",\"weight\":400,\"lang\":\"fa\",\"dir\":\"auto\",\"align\":\"center\",\"lineHeight\":1.5,\"wrap\":false,\"maxWidth\":null,\"text\":\"بردار a\",\"segments\":null}"
+    ]
+  },
+  "tracks": []
+}

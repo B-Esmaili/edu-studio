@@ -3,6 +3,7 @@
 // path for primitives; GEOM-001 replaces the internals with neutral buffers.
 
 import * as THREE from 'three';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GeometrySpec } from '../../core/ir/types.ts';
 
@@ -59,9 +60,15 @@ function buildArrow(params: Record<string, unknown>): THREE.BufferGeometry {
 	return merged;
 }
 
-function buildLines(points: THREE.Vector3[], closed: boolean): THREE.BufferGeometry {
+// RENDER-006: line and polyline primitives use LineGeometry (Line2) so they
+// support pixel width and dashes. The closed polyline appends its first point.
+function buildLines(points: THREE.Vector3[], closed: boolean): LineGeometry {
 	const list = closed ? [...points, points[0]!] : points;
-	return new THREE.BufferGeometry().setFromPoints(list);
+	const flat: number[] = [];
+	for (const point of list) flat.push(point.x, point.y, point.z);
+	const geometry = new LineGeometry();
+	geometry.setPositions(flat);
+	return geometry;
 }
 
 /** Build a Three.js geometry for a primitive GeometrySpec. */
