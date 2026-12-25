@@ -3,11 +3,15 @@
 	// Temporary spike page. Remove once EXPORT-002/EXPORT-003 replace it.
 	import { browser } from '$app/env';
 	import {
+		ALL_FORMATS,
+		BufferSource,
 		BufferTarget,
 		CanvasSource,
+		Input,
 		Mp4OutputFormat,
 		Output,
 		Quality,
+		VideoSampleSink,
 		WebMOutputFormat,
 		canEncodeVideo
 	} from 'mediabunny';
@@ -143,8 +147,35 @@
 		const ms = Math.round(performance.now() - started);
 		const buffer = target.buffer;
 		const bytes = buffer?.byteLength ?? 0;
+		// Independent decode check with mediabunny (no ffmpeg on this machine):
+		// decode every frame back and compare the decoded duration with the target.
+		let decodedFrames = 0;
+		let decodedDuration = 0;
+		let decodeError = '';
+		try {
+			const copy = buffer ? buffer.slice(0) : new ArrayBuffer(0);
+			const input = new Input({ source: new BufferSource(copy), formats: ALL_FORMATS });
+			const track = await input.getPrimaryVideoTrack();
+			if (track) {
+				const sink = new VideoSampleSink(track);
+				for await (const sample of sink.samples()) {
+					decodedFrames++;
+					sample.close();
+				}
+			}
+			decodedDuration = await input.computeDuration();
+			input.dispose();
+		} catch (error) {
+			decodeError = error instanceof Error ? error.message : String(error);
+		}
+		const decodedOk =
+			decodeError === '' && decodedFrames === frames && Math.abs(decodedDuration - dur) < 0.15;
+		const detail =
+			decodeError !== ''
+				? `${mime}; decode failed: ${decodeError}`
+				: `${mime}, ${frames} encoded, ${decodedFrames} decoded, ${decodedDuration.toFixed(2)} s`;
 		const url = buffer ? URL.createObjectURL(new Blob([buffer], { type: mime })) : '';
-		return { label, ok: true, detail: `${mime}, ${frames} frames`, ms, bytes, url };
+		return { label, ok: decodedOk, detail, ms, bytes, url };
 	}
 
 	interface EncodeCase {

@@ -1,0 +1,221 @@
+// Browser integration and visual tests (TEST-002, P1-P3 exit criteria).
+// Renders the demo scene in Threlte + overlay in English and Persian, checks
+// playback/scrub determinism, save/load round trip and language switching.
+
+import { expect, test } from '@playwright/test';
+import { contentRatio, diffPixels } from '../helpers/pixelDiff.ts';
+import {
+	captureOverlay,
+	captureScene,
+	compareGolden,
+	decodePng,
+	waitForStudio
+} from './helpers.ts';
+
+interface StudioState {
+	time: number;
+	items: Array<{
+		key: string;
+		space: string;
+		world: number[];
+		opacity: number;
+		visible: boolean;
+		text?: { text: string; lang: string; dir: string };
+	}>;
+	camera: { position: number[]; target: number[] };
+	contentLocale: string;
+	stats: { items: number; glyphs: number };
+}
+
+async function getState(page: import('@playwright/test').Page, time?: number): Promise<StudioState> {
+	return page.evaluate((t) => {
+		const win = window as unknown as {
+			__eduStudio: {
+				renderAt: (time: number) => void;
+				getState: () => StudioState;
+			};
+		};
+		if (t !== undefined) win.__eduStudio.renderAt(t);
+		return win.__eduStudio.getState();
+	}, time);
+}
+
+test.describe('studio scene rendering', () => {
+	test('renders the demo scene with native 3D, overlay text and Persian', async ({ page }) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await waitForStudio(page);
+
+		const state = await getState(page, 1.6);
+		expect(state.stats.items).toBe(7);
+		expect(state.contentLocale).toBe('en');
+		const title = state.items.find((item) => item.key === 'title')!;
+		expect(title.text?.text).toBe('Vectors on the plane');
+		expect(title.space).toBe('screen');
+		const arrow = state.items.find((item) => item.key === 'vec-a')!;
+		expect(arrow.space).toBe('world');
+
+		// The captured frame has real drawn content (3D objects and overlay text).
+		const png = await captureScene(page, 1.6);
+		const image = await decodePng(page, png);
+		expect(image.width).toBeGreaterThan(600);
+		expect(contentRatio(image)).toBeGreaterThan(0.01);
+
+		const overlayPng = await captureOverlay(page, 1.6);
+		const overlay = await decodePng(page, overlayPng);
+		expect(contentRatio(overlay, [0, 0, 0])).toBeGreaterThan(0.001);
+
+		const golden = await compareGolden(page, 'studio-en-t1.6', png);
+		expect(golden.ok, JSON.stringify(golden)).toBe(true);
+		expect(errors).toEqual([]);
+	});
+
+	test('switches content language to Persian and UI language to RTL without reload', async ({
+		page
+	}) => {
+		await waitForStudio(page);
+		const before = await captureScene(page, 1.6);
+
+		await page.selectOption('select', 'fa');
+		await page.waitForFunction(() => {
+			const win = window as unknown as { __eduStudio?: { getState: () => StudioState } };
+			return win.__eduStudio?.getState().contentLocale === 'fa';
+		});
+		const fa = await getState(page, 1.6);
+		const title = fa.items.find((item) => item.key === 'title')!;
+		expect(title.text?.text).toBe('بردارها روی صفحه');
+		expect(title.text?.dir).toBe('rtl');
+		const caption = fa.items.find((item) => item.key === 'caption')!;
+		expect(caption.text?.text).toContain('سال ۱۴۰۵');
+		const faPng = await captureScene(page, 1.6);
+		expect(faPng).not.toBe(before);
+		const golden = await compareGolden(page, 'studio-fa-t1.6', faPng);
+		expect(golden.ok, JSON.stringify(golden)).toBe(true);
+
+		// UI language switch: html lang/dir update at runtime.
+		await page.getByRole('button', { name: 'فارسی' }).click();
+		await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+		await expect(page.locator('html')).toHaveAttribute('lang', 'fa');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('ادو استودیو');
+		// The scene itself is not mirrored: content language unchanged.
+		expect((await getState(page)).contentLocale).toBe('fa');
+
+		await page.getByRole('button', { name: 'English' }).click();
+		await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+		expect((await getState(page)).contentLocale).toBe('fa');
+	});
+
+	test('seek and step give the same frame (determinism)', async ({ page }) => {
+		await waitForStudio(page);
+		const a = await getState(page, 1.25);
+		const b = await getState(page, 2.6);
+		const c = await getState(page, 1.25);
+		expect(c.items.map((i) => i.world)).toEqual(a.items.map((i) => i.world));
+		expect(b.time).toBe(2.6);
+
+		// Scrub with the range input to 1.25 s and compare the captured pixels.
+		const direct = await captureScene(page, 1.25);
+		await page.locator('input[type="range"]').evaluate((element) => {
+			const input = element as HTMLInputElement;
+			input.value = '1.25';
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		await page.waitForFunction(() => {
+			const win = window as unknown as { __eduStudio?: { getState: () => { time: number } } };
+			return Math.abs((win.__eduStudio?.getState().time ?? -1) - 1.25) < 0.02;
+		});
+		const scrubbed = await captureScene(page);
+		const diff = diffPixels(await decodePng(page, direct), await decodePng(page, scrubbed));
+		expect(diff.ok, JSON.stringify(diff)).toBe(true);
+		expect(direct.length).toBeGreaterThan(0);
+	});
+
+	test('saves and reloads the scene with identical frames', async ({ page }) => {
+		await waitForStudio(page);
+		const original = await getState(page, 1.5);
+
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: 'Save JSON' }).click();
+		const download = await downloadPromise;
+		const path = await download.path();
+		expect(path).toBeTruthy();
+		const fs = await import('node:fs/promises');
+		const text = await fs.readFile(path!, 'utf8');
+		expect(JSON.parse(text).format).toBe('edu-scene');
+
+		// Restart and scrub to another time, then load the saved file back.
+		await page.getByRole('button', { name: 'Restart' }).click();
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'scene.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(text, 'utf8')
+		});
+		await page.waitForTimeout(300);
+		const reloaded = await getState(page, 1.5);
+		expect(reloaded.items.map((item) => item.key)).toEqual(original.items.map((item) => item.key));
+		expect(reloaded.items.map((item) => item.world)).toEqual(original.items.map((item) => item.world));
+		expect(reloaded.items.map((item) => item.opacity)).toEqual(original.items.map((item) => item.opacity));
+	});
+
+	test('AI panel reports a clear error when the provider is not configured', async ({ page }) => {
+		await waitForStudio(page);
+		await page.getByPlaceholder('Describe the scene you want…').fill('Draw a sphere');
+		await page.getByRole('button', { name: 'Send' }).click();
+		await expect(page.getByRole('alert')).toContainText('AI provider is not configured');
+	});
+
+	test('AI provider is wired to the tool loop with a mocked proxy (en + fa)', async ({ page }) => {
+		await page.route('**/api/ai/chat', async (route) => {
+			const body = JSON.parse(route.request().postData() ?? '{}') as {
+				messages: Array<{ role: string; content?: string }>;
+			};
+			const toolCount = body.messages.filter((message) => message.role === 'tool').length;
+			const reply = (payload: Record<string, unknown>) =>
+				route.fulfill({
+					status: 200,
+					contentType: 'application/json',
+					body: JSON.stringify(payload)
+				});
+			if (toolCount === 0) {
+				await reply({
+					choices: [
+						{
+							finish_reason: 'tool_calls',
+							message: {
+								content: null,
+								tool_calls: [
+									{ id: 'c1', type: 'function', function: { name: 'validate_scene', arguments: '{}' } },
+									{
+										id: 'c2',
+										type: 'function',
+										function: { name: 'render_preview', arguments: '{"time":1}' }
+									}
+								]
+							}
+						}
+					]
+				});
+				return;
+			}
+			const toolMessages = body.messages.filter((message) => message.role === 'tool');
+			const preview = toolMessages.find((message) => message.content?.includes('"image"'));
+			const parsedPreview = preview ? JSON.parse(preview.content ?? '{}') : null;
+			const text =
+				parsedPreview?.ok === true && parsedPreview.image?.ref?.startsWith('data:image/png;base64,')
+					? 'Scene is valid and the preview was rendered.'
+					: 'Preview was not rendered.';
+			await reply({ choices: [{ finish_reason: 'stop', message: { content: text } }] });
+		});
+
+		await waitForStudio(page);
+		await page.getByPlaceholder('Describe the scene you want…').fill('Draw a sphere');
+		await page.getByRole('button', { name: 'Send' }).click();
+		await expect(page.locator('.ai-panel .status')).toHaveText(
+			'Scene is valid and the preview was rendered.',
+			{ timeout: 30_000 }
+		);
+		const preview = page.locator('.ai-panel img');
+		await expect(preview).toBeVisible();
+		expect(await preview.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+	});
+});

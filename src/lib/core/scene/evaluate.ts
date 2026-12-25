@@ -1,0 +1,845 @@
+// Frame evaluation (docs sections 5.3 and 9.6, ANIM-002/RENDER-001).
+// evaluateFrame(compiled, time, opts) is pure: the same compiled scene, time and
+// parameters always give the same FrameState. No accumulated frame state.
+
+import { compileExpression, evaluateExpression, type EvalEnv } from '../expr/index.ts';
+import { evaluateTrack } from '../animation/tracks.ts';
+import { eulerToQuaternion, type Quaternion } from '../animation/interpolate.ts';
+import { resolveLocalizedText, type NormalizedNode } from './normalize.ts';
+import type { CompiledScene } from './compile.ts';
+import type { GeometrySpec, ParameterDef, Space, TextDirection } from '../ir/types.ts';
+import type { ModuleRegistry } from '../module/sdk.ts';
+import type {
+	CameraState,
+	FrameState,
+	RenderItem,
+	ResolvedLight,
+	ResolvedMaterial,
+	TextPlacement
+} from './frame.ts';
+import type { TextBox, TextTypography } from './frameTypes.ts';
+import { resolveDirection } from '../text/bidi.ts';
+import { isPersianLocale } from '../text/normalize.ts';
+import { DEFAULT_FONT_FAMILY, DEFAULT_MATERIAL_COLOR } from './normalize.ts';
+
+export type Vec3 = [number, number, number];
+
+export interface EvaluateOptions {
+	/** Parameter overrides on top of document defaults. */
+	params?: Record<string, unknown>;
+	/** Content locale override (viewer switch). */
+	contentLocale?: string;
+	/** Module registry for expression functions and evaluator node types. */
+	registry?: ModuleRegistry;
+}
+
+export const DEFAULT_CAMERA_POSITION: Vec3 = [0, 4, 10];
+export const DEFAULT_CAMERA_TARGET: Vec3 = [0, 0, 0];
+export const DEFAULT_CAMERA_FOV = 50;
+
+const DEFAULT_MATERIAL: ResolvedMaterial = {
+	color: DEFAULT_MATERIAL_COLOR,
+	opacity: 1,
+	unlit: true,
+	metalness: 0,
+	roughness: 1,
+	emissive: null,
+	side: 'front',
+	depthTest: true,
+	line: null
+};
+
+// ---------------------------------------------------------------------------
+// Math helpers
+// ---------------------------------------------------------------------------
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function cloneJson(value: unknown): unknown {
+	if (value === null || typeof value !== 'object') return value;
+	if (Array.isArray(value)) return value.map(cloneJson);
+	const out: Record<string, unknown> = {};
+	for (const [key, child] of Object.entries(value as Record<string, unknown>)) out[key] = cloneJson(child);
+	return out;
+}
+
+function asVec3(value: unknown, fallback: Vec3): Vec3 {
+	if (Array.isArray(value) && value.length === 3) {
+		const [x, y, z] = value;
+		if (typeof x === 'number' && typeof y === 'number' && typeof z === 'number') {
+			if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) return [x, y, z];
+		}
+	}
+	return fallback;
+}
+
+function asScaleVec(value: unknown): Vec3 {
+	if (typeof value === 'number' && Number.isFinite(value)) return [value, value, value];
+	if (Array.isArray(value) && value.length === 3) {
+		const [x, y, z] = value;
+		if (typeof x === 'number' && typeof y === 'number' && typeof z === 'number') return [x, y, z];
+	}
+	return [1, 1, 1];
+}
+
+function asNumber(value: unknown, fallback: number): number {
+	return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function asBoolean(value: unknown, fallback: boolean): boolean {
+	return typeof value === 'boolean' ? value : fallback;
+}
+
+function asString(value: unknown, fallback: string): string {
+	return typeof value === 'string' && value.length > 0 ? value : fallback;
+}
+
+function multiplyQuaternion(a: Quaternion, b: Quaternion): Quaternion {
+	return {
+		x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+		y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+		z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+		w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+	};
+}
+
+function rotateVector(q: Quaternion, v: Vec3): Vec3 {
+	const qx = q.x;
+	const qy = q.y;
+	const qz = q.z;
+	const qw = q.w;
+	const tx = 2 * (qy * v[2] - qz * v[1]);
+	const ty = 2 * (qz * v[0] - qx * v[2]);
+	const tz = 2 * (qx * v[1] - qy * v[0]);
+	return [
+		v[0] + qw * tx + (qy * tz - qz * ty),
+		v[1] + qw * ty + (qz * tx - qx * tz),
+		v[2] + qw * tz + (qx * ty - qy * tx)
+	];
+}
+
+export interface WorldTrs {
+	position: Vec3;
+	quaternion: Quaternion;
+	scale: Vec3;
+}
+
+export const IDENTITY_TRS: WorldTrs = {
+	position: [0, 0, 0],
+	quaternion: { x: 0, y: 0, z: 0, w: 1 },
+	scale: [1, 1, 1]
+};
+
+export function composeTrs(parent: WorldTrs, position: Vec3, rotation: Vec3, scale: Vec3): WorldTrs {
+	const scaled: Vec3 = [
+		parent.scale[0] * position[0],
+		parent.scale[1] * position[1],
+		parent.scale[2] * position[2]
+	];
+	const rotated = rotateVector(parent.quaternion, scaled);
+	const localQ = eulerToQuaternion(rotation);
+	return {
+		position: [
+			parent.position[0] + rotated[0],
+			parent.position[1] + rotated[1],
+			parent.position[2] + rotated[2]
+		],
+		quaternion: multiplyQuaternion(parent.quaternion, localQ),
+		scale: [
+			parent.scale[0] * scale[0],
+			parent.scale[1] * scale[1],
+			parent.scale[2] * scale[2]
+		]
+	};
+}
+
+/** Column-major 4x4 matrix from world TRS. */
+export function trsToMatrix(world: WorldTrs): Float32Array {
+	const { x, y, z, w } = world.quaternion;
+	const [sx, sy, sz] = world.scale;
+	const x2 = x + x;
+	const y2 = y + y;
+	const z2 = z + z;
+	const xx = x * x2;
+	const xy = x * y2;
+	const xz = x * z2;
+	const yy = y * y2;
+	const yz = y * z2;
+	const zz = z * z2;
+	const wx = w * x2;
+	const wy = w * y2;
+	const wz = w * z2;
+	const m = new Float32Array(16);
+	m[0] = (1 - (yy + zz)) * sx;
+	m[1] = (xy + wz) * sx;
+	m[2] = (xz - wy) * sx;
+	m[3] = 0;
+	m[4] = (xy - wz) * sy;
+	m[5] = (1 - (xx + zz)) * sy;
+	m[6] = (yz + wx) * sy;
+	m[7] = 0;
+	m[8] = (xz + wy) * sz;
+	m[9] = (yz - wx) * sz;
+	m[10] = (1 - (xx + yy)) * sz;
+	m[11] = 0;
+	m[12] = world.position[0];
+	m[13] = world.position[1];
+	m[14] = world.position[2];
+	m[15] = 1;
+	return m;
+}
+
+function multiplyMatrices(a: Float32Array, b: Float32Array): Float32Array {
+	const out = new Float32Array(16);
+	for (let col = 0; col < 4; col++) {
+		for (let row = 0; row < 4; row++) {
+			let sum = 0;
+			for (let k = 0; k < 4; k++) sum += a[k * 4 + row]! * b[col * 4 + k]!;
+			out[col * 4 + row] = sum;
+		}
+	}
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// Parameters and expressions
+// ---------------------------------------------------------------------------
+
+function defaultParameterValue(parameter: ParameterDef): unknown {
+	const record = parameter as unknown as Record<string, unknown>;
+	if (record.default !== undefined) return cloneJson(record.default);
+	const type = typeof record.type === 'string' ? record.type : '';
+	if (type === 'number') return 0;
+	if (type === 'vec3') return [0, 0, 0];
+	if (type === 'boolean') return false;
+	if (type === 'color') return '#000000';
+	if (type === 'enum') return '';
+	return null;
+}
+
+export function resolveParameters(
+	compiled: CompiledScene,
+	overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+	const params: Record<string, unknown> = {};
+	for (const parameter of compiled.parameters) params[parameter.id] = defaultParameterValue(parameter);
+	for (const [key, value] of Object.entries(overrides)) params[key] = cloneJson(value);
+	return params;
+}
+
+function isExprString(value: unknown): value is { $expr: string } {
+	return isRecord(value) && typeof value.$expr === 'string';
+}
+
+function resolveBindings(
+	value: unknown,
+	env: EvalEnv,
+	functionLookup: (name: string) => ReturnType<ModuleRegistry['getExpressionFunction']>,
+	depth = 0
+): unknown {
+	if (depth > 32 || value === null || typeof value !== 'object') return value;
+	if (isRecord(value) && value.$sim !== undefined) return value;
+	if (isExprString(value)) {
+		const compiled = compileExpression(value.$expr, { functionLookup });
+		if (compiled.ast === null) return value;
+		try {
+			const result = evaluateExpression(compiled.ast, env);
+			if (typeof result === 'number' && Number.isNaN(result)) return value;
+			return result;
+		} catch {
+			return value;
+		}
+	}
+	if (Array.isArray(value)) {
+		if (value.some((item) => item === null || typeof item === 'object')) {
+			return value.map((item) => resolveBindings(item, env, functionLookup, depth + 1));
+		}
+		return value;
+	}
+	const record = value as Record<string, unknown>;
+	let changed = false;
+	const out: Record<string, unknown> = {};
+	for (const [key, child] of Object.entries(record)) {
+		const resolved = resolveBindings(child, env, functionLookup, depth + 1);
+		if (resolved !== child) changed = true;
+		out[key] = resolved;
+	}
+	return changed ? out : value;
+}
+
+// ---------------------------------------------------------------------------
+// Node values
+// ---------------------------------------------------------------------------
+
+interface MutableNodeValues {
+	transform: { position: unknown; rotation: unknown; scale: unknown };
+	visible: unknown;
+	opacity: unknown;
+	material: Record<string, unknown>;
+	props: Record<string, unknown>;
+}
+
+function baseNodeValues(node: NormalizedNode | Record<string, unknown>): MutableNodeValues {
+	const source = node as unknown as Record<string, unknown>;
+	const props = isRecord(source.props) ? (cloneJson(source.props) as Record<string, unknown>) : {};
+	const transform = isRecord(source.transform) ? source.transform : {};
+	const material = isRecord(source.material) ? (cloneJson(source.material) as Record<string, unknown>) : {};
+	return {
+		transform: {
+			position: cloneJson(transform.position ?? [0, 0, 0]),
+			rotation: cloneJson(transform.rotation ?? [0, 0, 0]),
+			scale: cloneJson(transform.scale ?? 1)
+		},
+		visible: source.visible ?? true,
+		opacity: source.opacity ?? 1,
+		material: {
+			color: DEFAULT_MATERIAL_COLOR,
+			opacity: 1,
+			unlit: true,
+			...material
+		},
+		props
+	};
+}
+
+function getPath(target: Record<string, unknown>, path: string): unknown {
+	let current: unknown = target;
+	for (const segment of path.split('.')) {
+		if (current === null || typeof current !== 'object') return undefined;
+		current = (current as Record<string, unknown>)[segment];
+	}
+	return current;
+}
+
+function setPath(target: Record<string, unknown>, path: string, value: unknown): void {
+	const segments = path.split('.');
+	let current: Record<string, unknown> = target;
+	for (let i = 0; i < segments.length - 1; i++) {
+		const segment = segments[i]!;
+		const next = current[segment];
+		if (next === null || typeof next !== 'object' || Array.isArray(next)) current[segment] = {};
+		current = current[segment] as Record<string, unknown>;
+	}
+	current[segments[segments.length - 1]!] = value;
+}
+
+// ---------------------------------------------------------------------------
+// Node type mapping
+// ---------------------------------------------------------------------------
+
+function isLineGeometry(spec: GeometrySpec): boolean {
+	if (spec.kind === 'line' || spec.kind === 'polyline') return true;
+	if (spec.kind === 'circle') return (spec.params?.filled ?? true) === false;
+	return false;
+}
+
+function geometryForPrimitive(type: string, props: Record<string, unknown>): GeometrySpec | null {
+	switch (type) {
+		case 'primitive.sphere':
+			return { kind: 'sphere', params: { ...(typeof props.radius === 'number' ? { radius: props.radius } : {}) } };
+		case 'primitive.box':
+			return { kind: 'box', ...(Array.isArray(props.size) ? { params: { size: props.size as Vec3 } } : {}) };
+		case 'primitive.plane':
+			return {
+				kind: 'plane',
+				params: {
+					...(typeof props.width === 'number' ? { width: props.width } : {}),
+					...(typeof props.height === 'number' ? { height: props.height } : {})
+				}
+			};
+		case 'primitive.arrow':
+			return {
+				kind: 'arrow',
+				params: {
+					from: asVec3(props.from, [0, 0, 0]),
+					to: asVec3(props.to, [1, 0, 0]),
+					...(typeof props.shaftRadius === 'number'
+						? { shaftRadius: props.shaftRadius }
+						: typeof props.thickness === 'number'
+							? { shaftRadius: props.thickness }
+							: {}),
+					...(typeof props.headRadius === 'number' ? { headRadius: props.headRadius } : {}),
+					...(typeof props.headLength === 'number' ? { headLength: props.headLength } : {}),
+					...(props.flat === true ? { flat: true } : {})
+				}
+			};
+		case 'primitive.line':
+			return {
+				kind: 'line',
+				params: {
+					from: asVec3(props.from, [0, 0, 0]),
+					to: asVec3(props.to, [1, 0, 0])
+				}
+			};
+		case 'primitive.circle':
+			return {
+				kind: 'circle',
+				params: {
+					...(typeof props.radius === 'number' ? { radius: props.radius } : {}),
+					...(typeof props.startAngle === 'number' ? { startAngle: props.startAngle } : {}),
+					...(typeof props.endAngle === 'number' ? { endAngle: props.endAngle } : {}),
+					...(typeof props.filled === 'boolean' ? { filled: props.filled } : {})
+				}
+			};
+		default:
+			return null;
+	}
+}
+
+function resolveMaterial(values: MutableNodeValues): ResolvedMaterial {
+	const material = values.material;
+	const line = isRecord(material.line)
+		? {
+				width: asNumber(material.line.width, 1),
+				dashed: asBoolean(material.line.dashed, false),
+				dashSize: asNumber(material.line.dashSize, 0.05),
+				gapSize: asNumber(material.line.gapSize, 0.02)
+			}
+		: null;
+	const side = material.side === 'back' || material.side === 'double' ? material.side : 'front';
+	return {
+		color: asString(material.color, DEFAULT_MATERIAL_COLOR),
+		opacity: asNumber(material.opacity, 1),
+		unlit: asBoolean(material.unlit, true),
+		metalness: asNumber(material.metalness, 0),
+		roughness: asNumber(material.roughness, 1),
+		emissive: typeof material.emissive === 'string' ? material.emissive : null,
+		side,
+		depthTest: asBoolean(material.depthTest, true),
+		line
+	};
+}
+
+function resolveTextPlacement(
+	values: MutableNodeValues,
+	space: Space,
+	contentLocale: string,
+	defaultLocale: string
+): TextPlacement | null {
+	const rawText = values.props.text;
+	if (rawText === undefined) return null;
+	if (typeof rawText !== 'string' && !isRecord(rawText)) return null;
+	const record = isRecord(rawText) ? rawText : {};
+	if (!(typeof rawText === 'string' || 'text' in record || 'localized' in record)) return null;
+	let resolved: { text: string; lang: string; dir: TextDirection };
+	try {
+		resolved = resolveLocalizedText(rawText as never, contentLocale, defaultLocale);
+	} catch {
+		return null;
+	}
+	const typo = isRecord(values.props.typography) ? values.props.typography : {};
+	const lang = typeof typo.lang === 'string' && typo.lang.length > 0 ? typo.lang : resolved.lang;
+	const requestedDir = (typo.dir ?? resolved.dir) as 'auto' | TextDirection;
+	const dir = resolveDirection(requestedDir, lang);
+	const size = Math.max(0.0001, asNumber(typo.size, space === 'screen' ? 28 : 0.5));
+	const typography: TextTypography = {
+		size,
+		weight: asNumber(typo.weight, 400),
+		fontFamily: asString(typo.fontFamily, DEFAULT_FONT_FAMILY),
+		lineHeight: asNumber(typo.lineHeight, isPersianLocale(lang) ? 1.6 : 1.5),
+		align: typo.align === 'center' || typo.align === 'end' ? typo.align : 'start',
+		wrap: typo.wrap === undefined ? typeof typo.maxWidth === 'number' : typo.wrap === true,
+		lang,
+		dir
+	};
+	if (typeof typo.maxWidth === 'number' && typo.maxWidth > 0) typography.maxWidth = typo.maxWidth;
+	const rawBox = isRecord(values.props.box) ? values.props.box : {};
+	const box: TextBox = {};
+	if (Array.isArray(rawBox.anchor) && rawBox.anchor.length === 2) {
+		box.anchor = [asNumber(rawBox.anchor[0], 0.5), asNumber(rawBox.anchor[1], 0.5)];
+	}
+	if (rawBox.anchorX === 'start' || rawBox.anchorX === 'center' || rawBox.anchorX === 'end') {
+		box.anchorX = rawBox.anchorX;
+	}
+	if (
+		rawBox.anchorY === 'top' ||
+		rawBox.anchorY === 'middle' ||
+		rawBox.anchorY === 'bottom' ||
+		rawBox.anchorY === 'baseline'
+	) {
+		box.anchorY = rawBox.anchorY;
+	}
+	if (typeof rawBox.billboard === 'boolean') box.billboard = rawBox.billboard;
+	return {
+		text: resolved.text,
+		lang,
+		dir,
+		typography,
+		box,
+		glyphCount: Array.from(resolved.text).length
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation
+// ---------------------------------------------------------------------------
+
+interface NodeOpState {
+	create: { start: number; active: boolean; progress: number } | null;
+	destroy: { start: number; active: boolean; progress: number } | null;
+	draw?: number;
+	reveal?: number;
+	highlight?: number;
+}
+
+function emptyOpState(): NodeOpState {
+	return { create: null, destroy: null };
+}
+
+export function evaluateFrame(
+	compiled: CompiledScene,
+	time: number,
+	opts: EvaluateOptions = {}
+): FrameState {
+	const safeTime = Number.isFinite(time) ? Math.max(0, time) : 0;
+	const params = resolveParameters(compiled, opts.params ?? {});
+	const contentLocale = opts.contentLocale ?? compiled.contentLocale;
+	const registry = opts.registry;
+	const functionLookup = (name: string) => registry?.getExpressionFunction(name);
+
+	interface Entry {
+		node: NormalizedNode;
+		parentIndex: number;
+		derivedOf: number | null;
+		order: number;
+	}
+	const authored: Entry[] = [];
+	const flatten = (nodes: readonly NormalizedNode[], parentIndex: number): void => {
+		for (const node of nodes) {
+			const index = authored.length;
+			authored.push({ node, parentIndex, derivedOf: null, order: index });
+			if (node.children) flatten(node.children, index);
+		}
+	};
+	flatten(compiled.nodes, -1);
+
+	const derivedEntries: Entry[] = [];
+	for (let i = 0; i < authored.length; i++) {
+		const entry = authored[i]!;
+		const derived = compiled.derivedNodes[entry.node.id];
+		if (!derived) continue;
+		for (const node of derived) {
+			derivedEntries.push({
+				node: node as unknown as NormalizedNode,
+				parentIndex: i,
+				derivedOf: i,
+				order: authored.length + derivedEntries.length
+			});
+		}
+	}
+
+	const values = new Map<string, MutableNodeValues>();
+	const snapshots: Record<string, unknown> = {};
+	for (const { node } of [...authored, ...derivedEntries]) {
+		const base = baseNodeValues(node);
+		values.set(node.id, base);
+		snapshots[node.id] = cloneJson(base);
+	}
+
+	const baseEnv: EvalEnv = {
+		params,
+		time: safeTime,
+		duration: compiled.duration,
+		node: snapshots
+	};
+
+	for (const [id, nodeValues] of values) {
+		const env: EvalEnv = { ...baseEnv, self: nodeValues as unknown as Record<string, unknown> };
+		const resolved = resolveBindings(nodeValues, env, functionLookup) as MutableNodeValues;
+		values.set(id, resolved);
+	}
+
+	const opStates = new Map<string, NodeOpState>();
+	const focusTracks: Array<{ target: string; start: number; end: number; padding: number; instant: boolean; order: number; progress: number; active: boolean }> = [];
+
+	for (const track of compiled.tracks) {
+		const target = values.get(track.target);
+		const kind = track.kind;
+		if (kind === 'keys' || kind === 'set') {
+			if (track.property === undefined || !target) continue;
+			const baseValue = getPath(target as unknown as Record<string, unknown>, track.property);
+			const evaluation = evaluateTrack(track, safeTime, { baseValue });
+			if (!evaluation.active) continue;
+			setPath(target as unknown as Record<string, unknown>, track.property, evaluation.value);
+			continue;
+		}
+		const evaluation = evaluateTrack(track, safeTime, {});
+		if (kind === 'create' || kind === 'destroy') {
+			const state = opStates.get(track.target) ?? emptyOpState();
+			const phase = {
+				start: track.start,
+				active: evaluation.active,
+				progress: evaluation.active ? evaluation.progress : 1
+			};
+			if (kind === 'create') state.create = phase;
+			else state.destroy = phase;
+			opStates.set(track.target, state);
+			continue;
+		}
+		if (!target) continue;
+		if (kind === 'draw') {
+			if (!evaluation.active) continue;
+			const state = opStates.get(track.target) ?? emptyOpState();
+			state.draw = evaluation.progress;
+			opStates.set(track.target, state);
+		} else if (kind === 'reveal') {
+			if (!evaluation.active) continue;
+			const state = opStates.get(track.target) ?? emptyOpState();
+			state.reveal = evaluation.progress;
+			opStates.set(track.target, state);
+		} else if (kind === 'highlight') {
+			if (!evaluation.active) continue;
+			const state = opStates.get(track.target) ?? emptyOpState();
+			state.highlight = evaluation.progress;
+			opStates.set(track.target, state);
+		} else if (kind === 'camera.focus') {
+			if (!evaluation.active && !evaluation.held) continue;
+			if (!(safeTime >= track.start)) continue;
+			focusTracks.push({
+				target: track.target,
+				start: track.start,
+				end: track.end,
+				padding: (track as unknown as { padding?: number }).padding ?? 1,
+				instant: (track as unknown as { instant?: boolean }).instant === true,
+				order: track.order,
+				progress: evaluation.active ? evaluation.progress : 1,
+				active: true
+			});
+		}
+	}
+
+	const worlds = new Map<string, WorldTrs>();
+	const resolveWorld = (entry: Entry): WorldTrs => {
+		const cached = worlds.get(entry.node.id);
+		if (cached) return cached;
+		const nodeValues = values.get(entry.node.id)!;
+		const parentWorld =
+			entry.parentIndex >= 0 ? resolveWorld(authored[entry.parentIndex]!) : IDENTITY_TRS;
+		const world = composeTrs(
+			parentWorld,
+			asVec3(nodeValues.transform.position, [0, 0, 0]),
+			asVec3(nodeValues.transform.rotation, [0, 0, 0]),
+			asScaleVec(nodeValues.transform.scale)
+		);
+		worlds.set(entry.node.id, world);
+		return world;
+	};
+
+	const items: RenderItem[] = [];
+	let cameraNode: { position: Vec3; target: Vec3; up: Vec3; fov: number; zoom: number } | null = null;
+	const lights: ResolvedLight[] = [];
+	let glyphs = 0;
+	let instances = 0;
+
+	const pushItem = (
+		entry: Entry,
+		key: string,
+		nodeId: string,
+		world: WorldTrs,
+		nodeValues: MutableNodeValues,
+		extra: Partial<RenderItem> = {}
+	): void => {
+		const type = entry.node.type;
+		if (type === 'core.camera') {
+			const props = nodeValues.props;
+			if (props.active !== false && cameraNode === null) {
+				cameraNode = {
+					position: asVec3(props.position, world.position),
+					target: asVec3(props.target, DEFAULT_CAMERA_TARGET),
+					up: asVec3(props.up, [0, 1, 0]),
+					fov: Math.max(1, asNumber(props.fov, DEFAULT_CAMERA_FOV)),
+					zoom: asNumber(props.zoom, 1)
+				};
+			}
+			return;
+		}
+		if (type === 'core.light') {
+			const props = nodeValues.props;
+			const kind = props.kind === 'ambient' || props.kind === 'point' ? props.kind : 'directional';
+			lights.push({
+				nodeId,
+				kind,
+				color: asString(props.color, '#ffffff'),
+				intensity: asNumber(props.intensity, kind === 'ambient' ? 0.4 : 1),
+				position: world.position,
+				target: asVec3(props.target, [0, 0, 0])
+			});
+			return;
+		}
+		if (type === 'core.group' || type === 'core.math') return;
+
+		const material = resolveMaterial(nodeValues);
+		const ops = opStates.get(nodeId);
+		let opacity = asNumber(nodeValues.opacity, 1) * material.opacity;
+		let visible = nodeValues.visible !== false;
+		if (ops?.create) {
+			if (safeTime < ops.create.start) visible = false;
+			else if (ops.create.active) opacity *= Math.max(0, Math.min(1, ops.create.progress));
+		}
+		if (ops?.destroy) {
+			if (safeTime > ops.destroy.start) {
+				if (ops.destroy.active) opacity *= Math.max(0, 1 - ops.destroy.progress);
+				else opacity = 0;
+				if (ops.destroy.active && ops.destroy.progress >= 1) visible = false;
+			}
+		}
+		opacity = Math.max(0, Math.min(1, opacity));
+
+		const base: RenderItem = {
+			key,
+			nodeId,
+			type,
+			space: entry.node.space as Space,
+			world: trsToMatrix(world),
+			material,
+			opacity,
+			visible,
+			order: entry.order,
+			...(ops?.draw !== undefined ? { drawProgress: Math.max(0, Math.min(1, ops.draw)) } : {}),
+			...(ops?.reveal !== undefined ? { reveal: Math.max(0, Math.min(1, ops.reveal)) } : {}),
+			...(ops?.highlight !== undefined ? { highlight: Math.max(0, Math.min(1, ops.highlight)) } : {}),
+			...extra
+		};
+
+		if (type === 'core.text') {
+			const text = resolveTextPlacement(nodeValues, entry.node.space as Space, contentLocale, compiled.defaultLocale);
+			if (!text) return;
+			glyphs += text.glyphCount;
+			items.push({ ...base, text });
+			return;
+		}
+
+		// Primitive node types.
+		let geometry: GeometrySpec | null = geometryForPrimitive(type, nodeValues.props);
+		if (geometry === null && isRecord(nodeValues.props.geometry)) {
+			geometry = nodeValues.props.geometry as GeometrySpec;
+		}
+		if (geometry !== null) {
+			const line = isLineGeometry(geometry);
+			const resolvedMaterial: ResolvedMaterial = {
+				...material,
+				line: line ? material.line ?? { width: 1, dashed: false, dashSize: 0.05, gapSize: 0.02 } : material.line
+			};
+			items.push({ ...base, material: resolvedMaterial, geometry });
+			return;
+		}
+
+		// Evaluator-backed node types (module SDK).
+		const def = registry?.getNodeType(type);
+		if (def?.evaluate) {
+			try {
+				const derivedItems = def.evaluate(entry.node as Parameters<typeof def.evaluate>[0], {
+					time: safeTime,
+					duration: compiled.duration,
+					props: nodeValues.props,
+					params,
+					sim: () => undefined
+				});
+				for (const derived of derivedItems) {
+					if (!derived.geometry) continue;
+					const localWorld = composeTrs(
+						world,
+						asVec3(derived.transform?.position, [0, 0, 0]),
+						asVec3(derived.transform?.rotation, [0, 0, 0]),
+						asScaleVec(derived.transform?.scale ?? 1)
+					);
+					items.push({
+						...base,
+						key: `${nodeId}/${derived.slot}`,
+						world: trsToMatrix(localWorld),
+						geometry: derived.geometry,
+						opacity: opacity * asNumber(derived.opacity, 1),
+						visible: visible && derived.visible !== false,
+						...(derived.material ? { material: { ...material, ...(derived.material as object) } } : {})
+					});
+				}
+			} catch {
+				// Evaluator failures do not break the frame.
+			}
+		}
+	};
+
+	// Authored nodes in tree order, with derived nodes after their owner.
+	for (let i = 0; i < authored.length; i++) {
+		const entry = authored[i]!;
+		const nodeValues = values.get(entry.node.id)!;
+		const world = resolveWorld(entry);
+		pushItem(entry, entry.node.id, entry.node.id, world, nodeValues);
+		for (const derivedEntry of derivedEntries) {
+			if (derivedEntry.derivedOf !== i) continue;
+			const derivedValues = values.get(derivedEntry.node.id)!;
+			const derivedWorld = composeTrs(
+				world,
+				asVec3(derivedValues.transform.position, [0, 0, 0]),
+				asVec3(derivedValues.transform.rotation, [0, 0, 0]),
+				asScaleVec(derivedValues.transform.scale)
+			);
+			worlds.set(derivedEntry.node.id, derivedWorld);
+			pushItem(derivedEntry, derivedEntry.node.id, entry.node.id, derivedWorld, derivedValues);
+		}
+	}
+
+	// Camera: active camera node or default, then camera.focus tracks.
+	let camera: CameraState = cameraNode
+		? {
+				projection: 'perspective',
+				position: [...(cameraNode as { position: Vec3 }).position] as Vec3,
+				target: [...(cameraNode as { target: Vec3 }).target] as Vec3,
+				up: [...(cameraNode as { up: Vec3 }).up] as Vec3,
+				fov: (cameraNode as { fov: number }).fov,
+				zoom: (cameraNode as { zoom: number }).zoom
+			}
+		: {
+				projection: 'perspective',
+				position: [...DEFAULT_CAMERA_POSITION] as Vec3,
+				target: [...DEFAULT_CAMERA_TARGET] as Vec3,
+				up: [0, 1, 0],
+				fov: DEFAULT_CAMERA_FOV,
+				zoom: 1
+			};
+
+	if (focusTracks.length > 0) {
+		focusTracks.sort((a, b) => a.order - b.order);
+		const focus = focusTracks[focusTracks.length - 1]!;
+		const focusWorld = worlds.get(focus.target);
+		if (focusWorld) {
+			const eased = focus.instant ? 1 : focus.progress;
+			const target: Vec3 = [...focusWorld.position] as Vec3;
+			const distance = 8 * Math.max(0.25, focus.padding);
+			const startPos: Vec3 = [...camera.position] as Vec3;
+			const endPos: Vec3 = [target[0], target[1], target[2] + distance];
+			const lerp = (a: number, b: number): number => a + (b - a) * eased;
+			camera = {
+				...camera,
+				target: [lerp(camera.target[0], target[0]), lerp(camera.target[1], target[1]), lerp(camera.target[2], target[2])],
+				position: [lerp(startPos[0], endPos[0]), lerp(startPos[1], endPos[1]), lerp(startPos[2], endPos[2])]
+			};
+		}
+	}
+
+	if (lights.length === 0) {
+		lights.push(
+			{ nodeId: 'default-ambient', kind: 'ambient', color: '#ffffff', intensity: 0.6, position: [0, 0, 0], target: [0, 0, 0] },
+			{ nodeId: 'default-directional', kind: 'directional', color: '#ffffff', intensity: 1.2, position: [5, 10, 7], target: [0, 0, 0] }
+		);
+	}
+
+	return {
+		time: safeTime,
+		params,
+		camera,
+		lights,
+		items,
+		sim: {},
+		stats: { items: items.length, glyphs, instances, missingGlyphs: 0 },
+		background: compiled.settings.background,
+		width: compiled.settings.width,
+		height: compiled.settings.height,
+		contentLocale,
+		missingGlyphs: 0
+	};
+}
+
+export { isRecord };

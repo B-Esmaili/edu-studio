@@ -23,7 +23,7 @@ import {
 	createToolServer,
 	type PreviewRenderer,
 	type ToolResult
-} from '../../../src/lib/ai/tools/server.ts';
+} from '../../../src/lib/ai/tools/toolServer.ts';
 import { compactIssues } from '../../../src/lib/ai/tools/diagnostics.ts';
 import { readScene, readSceneSummary } from '../../../src/lib/ai/tools/readScene.ts';
 import { estimateTokens } from '../../../src/lib/ai/prompts/index.ts';

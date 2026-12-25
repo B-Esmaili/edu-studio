@@ -109,7 +109,37 @@ const fa = {
 	'diag.RENDER_ITEM_FAILED': 'رندر مورد «{id}» ممکن نشد: {detail}',
 	'diag.PREVIEW_FAILED': 'پیش‌نمایش در زمان {time} شکست خورد: {detail}',
 	'diag.EXPORT_PREFLIGHT_FAILED': 'خروجی آغاز نمی‌شود: {detail}',
-	'diag.AI_TURN_BUDGET': 'دستیار به حد {limit} فراخوانی ابزار رسید.'
+	'diag.AI_TURN_BUDGET': 'دستیار به حد {limit} فراخوانی ابزار رسید.',
+
+	// App shell and studio
+	'app.title': 'ادو استودیو',
+	'app.loadingFonts': 'در حال بارگذاری قلم‌ها…',
+	'app.fontError': 'قلم‌ها بارگذاری نشدند: {detail}',
+	'studio.language': 'زبان',
+	'studio.contentLanguage': 'زبان محتوا',
+	'studio.play': 'پخش',
+	'studio.pause': 'توقف',
+	'studio.restart': 'شروع دوباره',
+	'studio.time': 'زمان {time} ثانیه',
+	'studio.revision': 'نسخه {revision}',
+	'studio.sceneTree': 'درخت صحنه',
+	'studio.diagnostics': 'پیا‌م‌های تشخیص',
+	'studio.noDiagnostics': 'هیچ پیامی وجود ندارد.',
+	'studio.noScene': 'صحنه هیچ گره‌ای ندارد.',
+	'studio.save': 'ذخیره JSON',
+	'studio.load': 'بارگذاری JSON',
+	'studio.loadError': 'فایل صحنه معتبر نیست: {detail}',
+	'studio.aiTitle': 'دستیار هوش مصنوعی',
+	'studio.aiPromptPlaceholder': 'صحنه‌ای را که می‌خواهید توصیف کنید…',
+	'studio.aiSend': 'ارسال',
+	'studio.aiStop': 'توقف',
+	'studio.aiEmptyPrompt': 'اول یک درخواست بنویسید.',
+	'studio.aiNotConfigured': 'سرویس هوش مصنوعی تنظیم نشده است. AI_API_KEY را روی سرور تنظیم کنید.',
+	'studio.aiThinking': 'در حال ساختن صحنه…',
+	'studio.aiPreview': 'پیش‌نمایش هوش مصنوعی',
+	'studio.aiError': 'درخواست هوش مصنوعی شکست خورد: {detail}',
+	'studio.missingGlyphs': 'برای بعضی نویسه‌ها در قلم‌های بارگذاری شده شکلی وجود ندارد ({count}).',
+	'studio.previewAlt': 'پیش‌نمایش صحنه'
 } satisfies Record<MessageKey, string>;
 
 export default fa;

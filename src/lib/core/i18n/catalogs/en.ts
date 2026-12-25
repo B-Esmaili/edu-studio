@@ -108,7 +108,37 @@ const en = {
 	'diag.RENDER_ITEM_FAILED': 'Could not render item "{id}": {detail}',
 	'diag.PREVIEW_FAILED': 'Preview failed at time {time}: {detail}',
 	'diag.EXPORT_PREFLIGHT_FAILED': 'Export cannot start: {detail}',
-	'diag.AI_TURN_BUDGET': 'The assistant used its limit of {limit} tool calls.'
+	'diag.AI_TURN_BUDGET': 'The assistant used its limit of {limit} tool calls.',
+
+	// App shell and studio
+	'app.title': 'edu-studio',
+	'app.loadingFonts': 'Loading fonts…',
+	'app.fontError': 'Fonts could not be loaded: {detail}',
+	'studio.language': 'Language',
+	'studio.contentLanguage': 'Content language',
+	'studio.play': 'Play',
+	'studio.pause': 'Pause',
+	'studio.restart': 'Restart',
+	'studio.time': 'Time {time} s',
+	'studio.revision': 'Revision {revision}',
+	'studio.sceneTree': 'Scene tree',
+	'studio.diagnostics': 'Diagnostics',
+	'studio.noDiagnostics': 'No diagnostics.',
+	'studio.noScene': 'The scene has no nodes.',
+	'studio.save': 'Save JSON',
+	'studio.load': 'Load JSON',
+	'studio.loadError': 'The file is not a valid scene: {detail}',
+	'studio.aiTitle': 'AI assistant',
+	'studio.aiPromptPlaceholder': 'Describe the scene you want…',
+	'studio.aiSend': 'Send',
+	'studio.aiStop': 'Stop',
+	'studio.aiEmptyPrompt': 'Write a prompt first.',
+	'studio.aiNotConfigured': 'The AI provider is not configured. Set AI_API_KEY on the server.',
+	'studio.aiThinking': 'Working on your scene…',
+	'studio.aiPreview': 'AI preview',
+	'studio.aiError': 'AI request failed: {detail}',
+	'studio.missingGlyphs': 'Some characters have no glyph in the loaded fonts ({count}).',
+	'studio.previewAlt': 'Scene preview'
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -13,7 +13,7 @@ import type { ModuleRegistry } from '../../core/module/sdk.ts';
 import type { AiProvider, ModelEvent } from '../providers/provider.ts';
 import { MockProvider, type MockTurn } from '../providers/mockProvider.ts';
 import { runAiTurn, type AiSessionResult } from '../session.ts';
-import type { PreviewRenderer } from '../tools/server.ts';
+import type { PreviewRenderer } from '../tools/toolServer.ts';
 import { checkAssertion, type EvalAssertion } from './assertions.ts';
 import { createBaseDocument, createFixtureRegistry } from './fixtureRegistry.ts';
 

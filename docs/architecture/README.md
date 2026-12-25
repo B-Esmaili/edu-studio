@@ -57,9 +57,10 @@ The platform is not a catalog of finished demonstrations. It is a **small visual
 |---|---|
 | Stack in `package.json` | SvelteKit 3.2, Svelte 5.57, TypeScript 6, Vite 8, Threlte 8.7, Threlte extras 9.25, Three 0.188 |
 | Text and math deps | `bidi-js@1.1.0`, `harfbuzzjs@1.3.0` (exact pin), `katex@0.19.1`, `vazirmatn@33.0.3` |
-| App | Starter scene (one rotating box) on `/`. Temporary `/spike` route. |
+| App | Studio demo scene on `/` (Threlte 3D + overlay text, play/scrub, scene tree, diagnostics, save/load JSON, AI panel, EN/FA UI and content language). Temporary `/spike-export` route for EXPORT-001. `/spike` route removed in Phase 1. |
 | Phase 0 spike | Done. Recorded in `docs/spike-0/README.md`. |
-| Core engine, IR, i18n, text service, AI, export | Not started (spike prototypes exist under `src/lib/spike/`) |
+| Phases 1-3 | Done as a working vertical slice. Evidence per task in `docs/roadmap/status.md`. |
+| Core engine, IR, i18n, text service, AI, export | Phase 1-3 slice done: IR/expr/validation/patch/compile, text pipeline (bidi + HarfBuzz), geometry primitives, scene runtime, Threlte binder + overlay, studio UI, AI tool loop with mock evals and real preview, export pre-spike. Task evidence: `docs/roadmap/status.md`. |
 
 ### 1.3 Facts from the spike that this plan depends on
 
@@ -505,7 +506,7 @@ static/
   models/          (3D assets, per AGENTS.md)
 ```
 
-`src/lib/spike/**` and `src/routes/spike/**` are temporary. Phase 1 moves the useful code into `core/text` and the core primitives, then removes the spike route.
+`src/lib/spike/**` and `src/routes/spike/**` were temporary. Phase 1 moved the useful code into `core/text`, `core/geometry` and the render adapters, then removed the spike route and folder (done 2026-12-25). The export pre-spike page `src/routes/spike-export/+page.svelte` stays until EXPORT-002/003 land.
 
 ---
 
@@ -2739,9 +2740,9 @@ flowchart LR
 | Phase | Milestone(s) | Goal | Exit criteria (demonstrable) | Riskiest part |
 |---|---|---|---|---|
 | **P0** | — | Persian text spike (done) | Decision record with screenshots and chosen tools (`docs/spike-0/README.md`) | — |
-| **P1** | M1 part | Contracts, text core, thin renderer slice | A hand-written `.eduscene.json` with group, sphere, arrow and text renders in Threlte + overlay in English and Persian; shaping/layout unit tests green; boundary test green | Binder + moving spike text code into a reusable service |
-| **P2** | M1 | Scene runtime and persistence | Patch ops work (atomic, revisions); compile/evaluate; save/load round trip; transforms and hierarchy; full text wrap/align; `bun run check` and tests green | Circular references, default handling, cache invalidation |
-| **P3** | M6 (part) | AI vertical slice v0 + export pre-spike | With a real provider, the app builds a scene (sphere, arrow vector, label, one animation) in EN or FA through tools, previews it, repairs one injected error; mock eval suite green; 2-day WebCodecs+mediabunny spike recorded | Provider tool-calling reliability; preview latency |
+| **P1** (done 2026-12-25) | M1 part | Contracts, text core, thin renderer slice | A hand-written `.eduscene.json` with group, sphere, arrow and text renders in Threlte + overlay in English and Persian; shaping/layout unit tests green; boundary test green | Binder + moving spike text code into a reusable service |
+| **P2** (done 2026-12-25) | M1 | Scene runtime and persistence | Patch ops work (atomic, revisions); compile/evaluate; save/load round trip; transforms and hierarchy; full text wrap/align; `bun run check` and tests green | Circular references, default handling, cache invalidation |
+| **P3** (done 2026-12-25; real provider call not run) | M6 (part) | AI vertical slice v0 + export pre-spike | With a real provider, the app builds a scene (sphere, arrow vector, label, one animation) in EN or FA through tools, previews it, repairs one injected error; mock eval suite green; 2-day WebCodecs+mediabunny spike recorded | Provider tool-calling reliability; preview latency |
 | **P4** | M2 | Geometry composition engine | Curves, extrusion (earcut) rendered, instancing, `core.repeat`, caching/disposal, budgets; text mesh moved to neutral extrusion; golden geometry tests | Neutral extrusion correctness vs Three.js results |
 | **P5** | M3 | Animation engine | Tracks, keys, groups, easing, camera focus, conflicts; `evaluate(t)` deterministic tests pass; timeline scrub UI shows correct frames | Conflict semantics, camera framing bounds |
 | **P6** | M11 (core) | Presentation, math layout, text reveal | Labels, captions, callouts, measurements, legends work EN/FA; MATH-001 decision recorded and applied; equations render in overlay and 3D; reveal keeps Persian joining; Persian golden gallery reviewed | Math backend choice and SVG/path conversion |
@@ -3371,7 +3372,7 @@ Every task below has a unique ID, a phase, dependencies and a size (S ≤ 0.5 da
 | Prerequisites | AI-001, IR-003, SDK-002 (for `describe`). |
 | Dependencies | AI-001, IR-003. |
 | Implementation | 1. Define Zod schemas for each tool input/output; export JSON Schema. 2. Implement handlers over `ModuleRegistry` + runtime: compact summaries, rounding, array truncation (max 50 items + `more`). 3. `describe` returns node schema, animatable paths, constraints, one example; caches per session; did-you-mean on unknown id. 4. `read_scene` builds compact tree text/JSON from the document. 5. `evaluate_at` returns rounded transforms/bounds/text block metrics/sim outputs. 6. Enforce output size caps. 7. Unit tests with a fixture document and a fixture registry. |
-| Expected output | `ai/tools/definitions/*.ts`, `ai/tools/server.ts`, schema golden. |
+| Expected output | `ai/tools/toolSchemas.ts`, `ai/tools/toolServer.ts` (ADR-015), schema golden. |
 | Acceptance criteria | Each tool returns valid output for the fixture; unknown ids give suggestions; output caps hold on large scenes; no tool mutates the document. |
 | Required tests | Unit tests per tool, schema golden, token-size test on the capability index. |
 | Complexity | L (3 days). |

@@ -18,7 +18,7 @@ import type {
 	ToolCall
 } from './providers/provider.ts';
 import { buildSystemPrompt } from './prompts/index.ts';
-import { createToolServer, type PreviewRenderer, type ToolResult } from './tools/server.ts';
+import { createToolServer, type PreviewRenderer, type ToolResult } from './tools/toolServer.ts';
 
 export const DEFAULT_MAX_TOOL_CALLS = 16;
 export const DEFAULT_REPAIR_LIMIT = 3;
