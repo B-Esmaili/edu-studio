@@ -51,9 +51,10 @@ export function createScenePreviewRenderer(options: PreviewRendererOptions): Sce
 
 	const scene = new THREE.Scene();
 	const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.01, 5000);
+	const layoutCache = new LayoutCache();
 	const binder = new SceneBinder(scene, {
 		fonts: options.fonts,
-		layoutCache: new LayoutCache()
+		layoutCache
 	});
 	const overlayCanvas = document.createElement('canvas');
 	const overlayCtx = overlayCanvas.getContext('2d');
@@ -69,6 +70,8 @@ export function createScenePreviewRenderer(options: PreviewRendererOptions): Sce
 			const height = Math.max(16, Math.round(request.height));
 			const state = evaluateFrame(request.compiled, request.time, {
 				contentLocale: request.contentLocale,
+				fonts: options.fonts,
+				layoutCache,
 				...(options.registry ? { registry: options.registry } : {})
 			});
 
@@ -107,7 +110,7 @@ export function createScenePreviewRenderer(options: PreviewRendererOptions): Sce
 					instances: state.stats.instances,
 					overlayItems: overlayStats.items,
 					overlayGlyphs: overlayStats.glyphs,
-					missingGlyphs: overlayStats.missing
+					missingGlyphs: state.stats.missingGlyphs
 				}
 			};
 		},

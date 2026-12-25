@@ -124,6 +124,7 @@ const en = {
 	'studio.sceneTree': 'Scene tree',
 	'studio.diagnostics': 'Diagnostics',
 	'studio.noDiagnostics': 'No diagnostics.',
+	'studio.compileFailed': 'The scene could not be compiled. See the diagnostics list.',
 	'studio.noScene': 'The scene has no nodes.',
 	'studio.save': 'Save JSON',
 	'studio.load': 'Load JSON',

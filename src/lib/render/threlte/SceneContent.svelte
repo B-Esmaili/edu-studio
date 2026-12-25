@@ -61,21 +61,19 @@
 		overlay.width = renderWidth;
 		overlay.height = renderHeight;
 		const ctx = overlay.getContext('2d');
-		let missingGlyphs = 0;
 		if (ctx) {
 			ctx.setTransform(1, 0, 0, 1, 0, 0);
 			ctx.clearRect(0, 0, renderWidth, renderHeight);
 			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-			const overlayStats = binder.drawOverlay(ctx, state, {
+			binder.drawOverlay(ctx, state, {
 				width,
 				height,
 				sceneWidth: state.width,
 				sceneHeight: state.height
 			});
-			missingGlyphs = overlayStats.missing;
 		}
 		threlte.renderer.render(threlte.scene, camera);
-		onstats?.({ ...state.stats, missingGlyphs });
+		onstats?.(state.stats);
 	}
 
 	function capture(): HTMLCanvasElement | null {

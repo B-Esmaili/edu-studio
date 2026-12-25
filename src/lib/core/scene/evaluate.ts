@@ -18,6 +18,9 @@ import type {
 	TextPlacement
 } from './frame.ts';
 import type { TextBox, TextTypography } from './frameTypes.ts';
+import type { FontProvider, TextLayoutInput } from '../text/types.ts';
+import { LayoutCache, layoutTextCached } from '../text/cache.ts';
+import { LAYOUT_VERSION } from '../text/layout.ts';
 import { resolveDirection } from '../text/bidi.ts';
 import { isPersianLocale } from '../text/normalize.ts';
 import { DEFAULT_FONT_FAMILY, DEFAULT_MATERIAL_COLOR } from './normalize.ts';
@@ -31,6 +34,31 @@ export interface EvaluateOptions {
 	contentLocale?: string;
 	/** Module registry for expression functions and evaluator node types. */
 	registry?: ModuleRegistry;
+	/** Fonts for text layout and missing-glyph counting. Without fonts, counts are 0. */
+	fonts?: FontProvider;
+	/** Optional shared layout cache (used when fonts are given). */
+	layoutCache?: LayoutCache;
+}
+
+/** Layout input for a resolved text placement (shared by evaluate, overlay and preview). */
+export function textLayoutInput(placement: TextPlacement): TextLayoutInput {
+	const typo = placement.typography;
+	return {
+		text: placement.text,
+		lang: placement.lang,
+		dir: placement.dir,
+		typography: {
+			size: typo.size,
+			weight: typo.weight,
+			fontFamily: typo.fontFamily,
+			lineHeight: typo.lineHeight,
+			align: typo.align,
+			wrap: typo.wrap,
+			...(typo.maxWidth !== undefined ? { maxWidth: typo.maxWidth } : {}),
+			lang: placement.lang,
+			dir: placement.dir
+		}
+	};
 }
 
 export const DEFAULT_CAMERA_POSITION: Vec3 = [0, 4, 10];
@@ -545,12 +573,6 @@ export function evaluateFrame(
 		node: snapshots
 	};
 
-	for (const [id, nodeValues] of values) {
-		const env: EvalEnv = { ...baseEnv, self: nodeValues as unknown as Record<string, unknown> };
-		const resolved = resolveBindings(nodeValues, env, functionLookup) as MutableNodeValues;
-		values.set(id, resolved);
-	}
-
 	const opStates = new Map<string, NodeOpState>();
 	const focusTracks: Array<{ target: string; start: number; end: number; padding: number; instant: boolean; order: number; progress: number; active: boolean }> = [];
 
@@ -608,6 +630,18 @@ export function evaluateFrame(
 				active: true
 			});
 		}
+	}
+
+	// Expressions run after animation tracks (blueprint section 3.3 order):
+	// `node["x"]` and `self` see track values, and a binding overrides a track
+	// on the same property. Snapshots update after each node, so later nodes
+	// see the results of earlier bindings.
+	for (const [id, nodeValues] of values) snapshots[id] = cloneJson(nodeValues);
+	for (const [id, nodeValues] of values) {
+		const env: EvalEnv = { ...baseEnv, self: nodeValues as unknown as Record<string, unknown> };
+		const resolved = resolveBindings(nodeValues, env, functionLookup) as MutableNodeValues;
+		values.set(id, resolved);
+		snapshots[id] = cloneJson(resolved);
 	}
 
 	const worlds = new Map<string, WorldTrs>();
@@ -826,6 +860,18 @@ export function evaluateFrame(
 		);
 	}
 
+	// Real missing-glyph count for all text items (screen and world) when fonts
+	// are given. Layouts are shared through the cache with the renderer.
+	let missingGlyphs = 0;
+	if (opts.fonts) {
+		const cache = opts.layoutCache ?? new LayoutCache();
+		for (const item of items) {
+			if (!item.text) continue;
+			const layout = layoutTextCached(cache, opts.fonts, textLayoutInput(item.text), LAYOUT_VERSION);
+			missingGlyphs += layout.missing.length;
+		}
+	}
+
 	return {
 		time: safeTime,
 		params,
@@ -833,12 +879,12 @@ export function evaluateFrame(
 		lights,
 		items,
 		sim: {},
-		stats: { items: items.length, glyphs, instances, missingGlyphs: 0 },
+		stats: { items: items.length, glyphs, instances, missingGlyphs },
 		background: compiled.settings.background,
 		width: compiled.settings.width,
 		height: compiled.settings.height,
 		contentLocale,
-		missingGlyphs: 0
+		missingGlyphs
 	};
 }
 

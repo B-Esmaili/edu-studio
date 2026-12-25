@@ -125,6 +125,7 @@ const fa = {
 	'studio.sceneTree': 'درخت صحنه',
 	'studio.diagnostics': 'پیا‌م‌های تشخیص',
 	'studio.noDiagnostics': 'هیچ پیامی وجود ندارد.',
+	'studio.compileFailed': 'صحنه کامپایل نشد. فهرست پیام‌های تشخیص را ببینید.',
 	'studio.noScene': 'صحنه هیچ گره‌ای ندارد.',
 	'studio.save': 'ذخیره JSON',
 	'studio.load': 'بارگذاری JSON',

@@ -752,6 +752,21 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 		walkBindings(ctx, simulation.params, `${path}/params`);
 	});
 
+	// --- Camera: only one camera can be active -----------------------------
+	const activeCameras = nodeEntries.filter(
+		({ node }) =>
+			node.type === 'core.camera' &&
+			(node.props as Record<string, unknown> | undefined)?.active !== false
+	);
+	for (const { node, path } of activeCameras.slice(1)) {
+		report(ctx, 'CAM_MULTIPLE_ACTIVE', {
+			path: `${path}/props/active`,
+			nodeId: node.id,
+			params: { id: node.id },
+			hint: 'Set active: false on all cameras except one.'
+		});
+	}
+
 	// --- Nodes: bindings, node types and props -----------------------------
 	for (const { node, path } of nodeEntries) {
 		const nodeType = registry?.getNodeType(node.type);

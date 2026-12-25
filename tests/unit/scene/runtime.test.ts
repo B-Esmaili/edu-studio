@@ -246,3 +246,129 @@ describe('runtime text layout and save/load', () => {
 		expect(extra.listNodeTypes()).toContain('math.vector');
 	});
 });
+
+describe('review fixes (P2)', () => {
+	it('lets expressions see animated values of other nodes', () => {
+		const doc = createDemoDocument() as unknown as Record<string, unknown>;
+		const scene = {
+			...doc,
+			nodes: [
+				{ id: 'cube', type: 'primitive.box', props: { size: [1, 1, 1] } },
+				{
+					id: 'follower',
+					type: 'primitive.sphere',
+					props: { radius: 0.2 },
+					transform: { position: { $expr: 'node["cube"].transform.position' } }
+				}
+			],
+			animations: [
+				{
+					id: 'move',
+					target: 'cube',
+					kind: 'keys',
+					property: 'transform.position',
+					start: 0,
+					duration: 1,
+					keys: [
+						{ at: 0, to: [0, 0, 0] },
+						{ at: 1, to: [5, 0, 0] }
+					]
+				}
+			]
+		};
+		const rt = createSceneRuntime(scene as never, { registry: REGISTRY });
+		const mid = rt.evaluate(0.5);
+		const cube = mid.items.find((item) => item.key === 'cube')!;
+		const follower = mid.items.find((item) => item.key === 'follower')!;
+		expect(cube.world[12]).toBeCloseTo(2.5, 4);
+		expect(follower.world[12]).toBeCloseTo(2.5, 4);
+	});
+
+	it('reports missing glyphs and overflow as text diagnostics', async () => {
+		const fonts = await loadNodeFonts();
+		const doc = createDemoDocument() as unknown as Record<string, unknown>;
+		const scene = {
+			...doc,
+			animations: [],
+			nodes: [
+				{
+					id: 'missing',
+					type: 'core.text',
+					space: 'screen',
+					props: { text: 'Hello 中', typography: { size: 24 } },
+					material: { color: '#ffffff' }
+				},
+				{
+					id: 'wide',
+					type: 'core.text',
+					space: 'screen',
+					props: {
+						text: 'Supercalifragilisticexpialidocious',
+						typography: { size: 24, maxWidth: 40 }
+					},
+					material: { color: '#ffffff' }
+				}
+			]
+		};
+		const rt = createSceneRuntime(scene as never, { registry: REGISTRY, fonts });
+		const issues = rt.textDiagnostics(0);
+		const codes = issues.map((issue) => issue.code);
+		expect(codes).toContain('TEXT_GLYPH_MISSING');
+		expect(codes).toContain('TEXT_OVERFLOW');
+		const missing = issues.find((issue) => issue.code === 'TEXT_GLYPH_MISSING')!;
+		expect(missing.params?.char).toBe('中');
+		expect(missing.nodeId).toBe('missing');
+		expect(missing.path).toBe('nodes/0/props/text');
+		const overflow = issues.find((issue) => issue.code === 'TEXT_OVERFLOW')!;
+		expect(overflow.nodeId).toBe('wide');
+		expect(overflow.path).toBe('nodes/1/props/text');
+		expect(createSceneRuntime(scene as never, { registry: REGISTRY }).textDiagnostics(0)).toEqual(
+			[]
+		);
+	});
+
+	it('carries the real missing-glyph count in FrameState', async () => {
+		const fonts = await loadNodeFonts();
+		const doc = createDemoDocument() as unknown as Record<string, unknown>;
+		const scene = {
+			...doc,
+			animations: [],
+			nodes: [
+				{
+					id: 'label',
+					type: 'core.text',
+					props: { text: 'Hello 中', typography: { size: 0.5 } },
+					material: { color: '#ffffff' }
+				}
+			]
+		};
+		const withFonts = createSceneRuntime(scene as never, { registry: REGISTRY, fonts });
+		const frame = withFonts.evaluate(0);
+		expect(frame.missingGlyphs).toBe(1);
+		expect(frame.stats.missingGlyphs).toBe(1);
+		const noFonts = createSceneRuntime(scene as never, { registry: REGISTRY }).evaluate(0);
+		expect(noFonts.missingGlyphs).toBe(0);
+		const demo = createSceneRuntime(createDemoDocument(), { registry: REGISTRY, fonts });
+		expect(demo.evaluate(1).missingGlyphs).toBe(0);
+		expect(demo.evaluate(1).stats.missingGlyphs).toBe(0);
+	});
+
+	it('reports more than one active camera', () => {
+		const doc = createDemoDocument() as unknown as Record<string, unknown>;
+		const scene = {
+			...doc,
+			animations: [],
+			nodes: [
+				{ id: 'cam-a', type: 'core.camera', props: {} },
+				{ id: 'cam-b', type: 'core.camera', props: {} },
+				{ id: 'cam-c', type: 'core.camera', props: { active: false } }
+			]
+		};
+		const result = compileScene(scene as never, { registry: REGISTRY });
+		expect(result.ok).toBe(false);
+		const cameraIssues = result.issues.filter((issue) => issue.code === 'CAM_MULTIPLE_ACTIVE');
+		expect(cameraIssues).toHaveLength(1);
+		expect(cameraIssues[0]!.nodeId).toBe('cam-b');
+		expect(cameraIssues[0]!.params).toEqual({ id: 'cam-b' });
+	});
+});

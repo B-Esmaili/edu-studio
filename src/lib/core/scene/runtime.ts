@@ -2,12 +2,12 @@
 // evaluates it at any time. Pure: no side effects on the document.
 
 import type { SceneDocument } from '../ir/types.ts';
-import type { Diagnostic } from '../ir/diagnostics.ts';
+import { createDiagnostic, type Diagnostic } from '../ir/diagnostics.ts';
 import { compileScene, type CompileEnv, type CompiledScene } from './compile.ts';
 import { evaluateFrame, type EvaluateOptions } from './evaluate.ts';
 import type { FrameState } from './frame.ts';
 import type { ModuleRegistry } from '../module/sdk.ts';
-import type { FontProvider, TextLayoutData } from '../text/types.ts';
+import type { FontProvider, TextLayoutData, TextLayoutInput } from '../text/types.ts';
 import { layoutText } from '../text/layout.ts';
 import { LayoutCache, layoutKey, layoutTextCached } from '../text/cache.ts';
 import { LAYOUT_VERSION } from '../text/layout.ts';
@@ -50,6 +50,15 @@ export interface SceneRuntime {
 		params?: Record<string, unknown>,
 		options?: RuntimeEvaluateOptions
 	): ResolvedNodeText | null;
+	/**
+	 * Text diagnostics from shaping the scene text with the loaded fonts:
+	 * TEXT_GLYPH_MISSING and TEXT_OVERFLOW. Empty when no fonts are set.
+	 */
+	textDiagnostics(
+		time?: number,
+		params?: Record<string, unknown>,
+		options?: RuntimeEvaluateOptions
+	): Diagnostic[];
 }
 
 export class SceneCompileError extends Error {
@@ -96,6 +105,16 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 		return search(compiled.nodes);
 	};
 
+	const nodePaths = new Map<string, string>();
+	const walkPaths = (nodes: typeof compiled.nodes, base: string): void => {
+		nodes.forEach((node, index) => {
+			const path = `${base}/${index}`;
+			nodePaths.set(node.id, path);
+			if (node.children) walkPaths(node.children, `${path}/children`);
+		});
+	};
+	walkPaths(compiled.nodes, 'nodes');
+
 	const runtime: SceneRuntime = {
 		document: doc,
 		compiled,
@@ -112,11 +131,14 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 			const evaluateOptions: EvaluateOptions = {
 				...(params ? { params } : {}),
 				...(opts.registry ? { registry: opts.registry } : {}),
-				...(contentLocale ? { contentLocale } : {})
+				...(contentLocale ? { contentLocale } : {}),
+				...(opts.fonts ? { fonts: opts.fonts } : {}),
+				layoutCache: cache
 			};
 			return evaluateFrame(compiled, time, evaluateOptions);
 		},
 
+		// Simulations arrive in Phase 9 (SIM-001..). Until then the runtime reports no sim outputs.
 		inspectSimulations(): unknown[] {
 			return [];
 		},
@@ -149,6 +171,68 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 			const cached = cache.get(key);
 			const layout = cached ?? layoutTextCached(cache, opts.fonts, input, LAYOUT_VERSION);
 			return { nodeId, text: resolved.text, lang: resolved.lang, dir: resolved.dir, layout };
+		},
+
+		textDiagnostics(
+			time = 0,
+			params?: Record<string, unknown>,
+			options?: RuntimeEvaluateOptions
+		): Diagnostic[] {
+			const fonts = opts.fonts;
+			if (!fonts) return [];
+			const contentLocale = options?.contentLocale ?? opts.contentLocale;
+			const frame = evaluateFrame(compiled, time, {
+				...(params ? { params } : {}),
+				...(opts.registry ? { registry: opts.registry } : {}),
+				...(contentLocale ? { contentLocale } : {})
+			});
+			const out: Diagnostic[] = [];
+			let missingCount = 0;
+			for (const item of frame.items) {
+				const placement = item.text;
+				if (!placement) continue;
+				const typo = placement.typography;
+				const input: TextLayoutInput = {
+					text: placement.text,
+					lang: placement.lang,
+					dir: placement.dir,
+					typography: {
+						size: typo.size,
+						weight: typo.weight,
+						fontFamily: typo.fontFamily,
+						lineHeight: typo.lineHeight,
+						align: typo.align,
+						wrap: typo.wrap,
+						...(typo.maxWidth !== undefined ? { maxWidth: typo.maxWidth } : {}),
+						lang: placement.lang,
+						dir: placement.dir
+					}
+				};
+				const layout = layoutTextCached(cache, fonts, input, LAYOUT_VERSION);
+				const nodePath = nodePaths.get(item.nodeId) ?? `nodes/${item.nodeId}`;
+				const textPath = `${nodePath}/props/text`;
+				for (const missing of layout.missing) {
+					if (missingCount >= 50) break;
+					missingCount++;
+					out.push(
+						createDiagnostic('TEXT_GLYPH_MISSING', {
+							path: textPath,
+							nodeId: item.nodeId,
+							params: { font: missing.fontId, char: missing.char, index: missing.index }
+						})
+					);
+				}
+				if (layout.overflow) {
+					out.push(
+						createDiagnostic('TEXT_OVERFLOW', {
+							path: textPath,
+							nodeId: item.nodeId,
+							params: { path: textPath, width: Number(layout.maxLineWidth.toFixed(2)) }
+						})
+					);
+				}
+			}
+			return out;
 		}
 	};
 	return runtime;

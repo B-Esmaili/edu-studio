@@ -2,7 +2,8 @@
 // 2D canvas above the WebGL canvas. No DOM and no browser text APIs.
 
 import type { FrameState, RenderItem, TextPlacement } from '../../core/scene/frame.ts';
-import type { FontProvider, TextLayoutData, TextLayoutInput } from '../../core/text/types.ts';
+import { textLayoutInput } from '../../core/scene/evaluate.ts';
+import type { FontProvider, TextLayoutData } from '../../core/text/types.ts';
 import { LayoutCache, layoutTextCached } from '../../core/text/cache.ts';
 import { LAYOUT_VERSION } from '../../core/text/layout.ts';
 import { drawTextLayout } from './canvasText.ts';
@@ -22,24 +23,7 @@ export interface OverlayStats {
 	missing: number;
 }
 
-export function textLayoutInput(placement: TextPlacement): TextLayoutInput {
-	return {
-		text: placement.text,
-		lang: placement.lang,
-		dir: placement.dir,
-		typography: {
-			size: placement.typography.size,
-			weight: placement.typography.weight,
-			fontFamily: placement.typography.fontFamily,
-			lineHeight: placement.typography.lineHeight,
-			align: placement.typography.align,
-			wrap: placement.typography.wrap,
-			...(placement.typography.maxWidth !== undefined ? { maxWidth: placement.typography.maxWidth } : {}),
-			lang: placement.lang,
-			dir: placement.dir
-		}
-	};
-}
+export { textLayoutInput };
 
 export class OverlayRenderer {
 	readonly fonts: FontProvider;

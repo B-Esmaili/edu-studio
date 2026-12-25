@@ -3,6 +3,7 @@
 
 import type { FontProvider, TextLayoutData, TextLayoutInput } from './types.ts';
 import { layoutText } from './layout.ts';
+import { isPersianLocale } from './normalize.ts';
 
 export const DEFAULT_CACHE_BYTES = 8 * 1024 * 1024;
 
@@ -13,26 +14,41 @@ export interface LayoutCacheKey {
 	lang: string;
 	dir?: string;
 	align?: string;
+	lineHeight: number;
 	maxWidthEm?: number;
-	wrap?: boolean;
+	wrap: boolean;
 	segments?: unknown;
 	version: string;
 }
 
+/**
+ * Cache key for a layout. Normalizes defaults exactly as layoutText does
+ * (lineHeight default by language, wrap enabled when maxWidth is set), so two
+ * inputs with the same key always produce the same layout.
+ */
 export function layoutKey(input: TextLayoutInput, version: string): string {
 	const typo = (input.typography ?? {}) as Record<string, unknown>;
 	const size = typeof typo.size === 'number' && typo.size > 0 ? typo.size : 1;
-	const maxWidthEm =
+	const lang = typeof typo.lang === 'string' && typo.lang.length > 0 ? typo.lang : input.lang;
+	const rawMaxWidth =
 		typeof typo.maxWidth === 'number' && typo.maxWidth > 0 ? typo.maxWidth / size : undefined;
+	const wrap = typo.wrap === undefined ? rawMaxWidth !== undefined : typo.wrap === true;
+	const lineHeight =
+		typeof typo.lineHeight === 'number' && typo.lineHeight > 0
+			? typo.lineHeight
+			: isPersianLocale(lang)
+				? 1.6
+				: 1.5;
 	const key: LayoutCacheKey = {
-		family: typeof typo.fontFamily === 'string' ? typo.fontFamily : 'Vazirmatn',
+		family: typeof typo.fontFamily === 'string' && typo.fontFamily.length > 0 ? typo.fontFamily : 'Vazirmatn',
 		weight: typeof typo.weight === 'number' ? typo.weight : 400,
 		text: input.text,
-		lang: typeof typo.lang === 'string' ? typo.lang : input.lang,
+		lang,
 		dir: input.dir ?? (typeof typo.dir === 'string' ? typo.dir : 'auto'),
 		align: typeof typo.align === 'string' ? typo.align : 'start',
-		...(maxWidthEm !== undefined ? { maxWidthEm } : {}),
-		wrap: typo.wrap === true,
+		lineHeight,
+		...(wrap && rawMaxWidth !== undefined ? { maxWidthEm: rawMaxWidth } : {}),
+		wrap,
 		...(input.segments !== undefined ? { segments: input.segments } : {}),
 		version
 	};

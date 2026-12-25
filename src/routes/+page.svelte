@@ -58,7 +58,11 @@
 		}
 	});
 
-	const issues = $derived(compiled.issues);
+	// Text diagnostics need the fonts: missing glyphs and overflow come from the shaper.
+	const textIssues = $derived.by(() =>
+		runtime ? runtime.textDiagnostics(0, undefined, { contentLocale: i18n.contentLocale }) : []
+	);
+	const issues = $derived([...compiled.issues, ...textIssues]);
 	const duration = $derived(runtime?.duration ?? 0);
 
 	// Wall-clock playback maps time to scene time; paused/seeked renders one frame.
@@ -213,9 +217,9 @@
 					</p>
 				{/if}
 			{:else if fonts}
-				<p class="loading">{i18n.t('studio.noDiagnostics')}</p>
+				<p class="error" role="alert">{i18n.t('studio.compileFailed')}</p>
 			{/if}
-			{#if compiled.issues.some((issue) => issue.severity === 'error')}
+			{#if issues.some((issue) => issue.severity === 'error')}
 				<DiagnosticsList issues={issues} locale={i18n.locale} />
 			{/if}
 		</section>

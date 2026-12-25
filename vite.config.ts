@@ -1,9 +1,17 @@
 import adapter from '@sveltejs/adapter-auto';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 
-export default defineConfig({
-	plugins: [
+export default defineConfig(({ mode }) => {
+	// The /api/ai/chat route reads process.env.AI_*. Copy AI_* values from .env
+	// (and .env.local) into process.env for the dev/preview server. Real
+	// environment variables win over .env values.
+	const fileEnv = loadEnv(mode, process.cwd(), 'AI_');
+	for (const [key, value] of Object.entries(fileEnv)) {
+		if (process.env[key] === undefined && value.length > 0) process.env[key] = value;
+	}
+	return {
+		plugins: [
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
@@ -22,7 +30,8 @@ export default defineConfig({
 		// Pre-bundling moves the module and breaks that URL, so load it as-is.
 		exclude: ['harfbuzzjs']
 	},
-	ssr: {
-		noExternal: ['three']
-	}
+		ssr: {
+			noExternal: ['three']
+		}
+	};
 });

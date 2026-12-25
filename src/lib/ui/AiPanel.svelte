@@ -22,7 +22,8 @@
 	let statusText = $state('');
 	let errorText = $state('');
 	let preview = $state<string | null>(null);
-	let log = $state<Array<{ kind: 'text' | 'tool' | 'error'; text: string }>>([]);
+	let log = $state<Array<{ kind: 'text' | 'tool' | 'error'; text: string; ok?: boolean }>>([]);
+	let turnsDone = $state(0);
 	let controller: AbortController | null = null;
 	let previewRenderer: ScenePreviewRenderer | null = null;
 
@@ -71,8 +72,8 @@
 					onEvent: (event) => {
 						if (event.type === 'text' && event.delta.length > 0) {
 							log = [...log, { kind: 'text', text: event.delta }];
-						} else if (event.type === 'toolCall') {
-							log = [...log, { kind: 'tool', text: event.name }];
+						} else if (event.type === 'toolResult') {
+							log = [...log, { kind: 'tool', text: event.name, ok: event.ok }];
 						} else if (event.type === 'error') {
 							log = [...log, { kind: 'error', text: event.detail }];
 						}
@@ -97,6 +98,7 @@
 		} finally {
 			busy = false;
 			controller = null;
+			turnsDone += 1;
 		}
 	}
 
@@ -110,7 +112,7 @@
 	}
 </script>
 
-<section class="ai-panel">
+<section class="ai-panel" data-busy={busy ? 'true' : 'false'} data-turns={turnsDone}>
 	<h2>{i18n.t('studio.aiTitle')}</h2>
 	<form onsubmit={onSubmit}>
 		<textarea
@@ -136,11 +138,15 @@
 	{/if}
 	{#if log.length > 0}
 		<ul class="log">
-			{#each log as entry, index (index)}
-				<li class={entry.kind}>
-					{#if entry.kind === 'tool'}<code>{entry.text}</code>{:else}{entry.text}{/if}
-				</li>
-			{/each}
+							{#each log as entry, index (index)}
+					<li
+						class={{ [entry.kind]: true, failed: entry.ok === false }}
+						data-tool={entry.kind === 'tool' ? entry.text : undefined}
+						data-ok={entry.ok === undefined ? undefined : entry.ok ? 'true' : 'false'}
+					>
+						{#if entry.kind === 'tool'}<code>{entry.text}</code>{:else}{entry.text}{/if}
+					</li>
+				{/each}
 		</ul>
 	{/if}
 	{#if preview}
@@ -232,7 +238,8 @@
 		color: #93c5fd;
 	}
 
-	.log .error {
+	.log .error,
+	.log .tool.failed {
 		color: #fca5a5;
 	}
 

@@ -284,6 +284,35 @@ describe('layout cache (TEXT-005)', () => {
 		expect(c).toBe(d);
 	});
 
+	it('includes line height in the cache key', async () => {
+		const provider = await fontPromise;
+		const a = { text: 'Hello world', lang: 'en', typography: { size: 20, weight: 400, lineHeight: 1.5 } };
+		const b = { text: 'Hello world', lang: 'en', typography: { size: 20, weight: 400, lineHeight: 3 } };
+		expect(layoutKey(a, LAYOUT_VERSION)).not.toBe(layoutKey(b, LAYOUT_VERSION));
+		const cache = new LayoutCache();
+		const first = layoutTextCached(cache, provider, a, LAYOUT_VERSION);
+		const second = layoutTextCached(cache, provider, b, LAYOUT_VERSION);
+		expect(first.height).toBeCloseTo(1.5, 5);
+		expect(second.height).toBeCloseTo(3, 5);
+		expect(cache.stats.misses).toBe(2);
+	});
+
+	it('normalizes the wrap default in the cache key', async () => {
+		const provider = await fontPromise;
+		const wrapping = { text: 'one two three four five six', lang: 'en', typography: { size: 16, maxWidth: 60 } };
+		const single = {
+			text: 'one two three four five six',
+			lang: 'en',
+			typography: { size: 16, maxWidth: 60, wrap: false }
+		};
+		expect(layoutKey(wrapping, LAYOUT_VERSION)).not.toBe(layoutKey(single, LAYOUT_VERSION));
+		const cache = new LayoutCache();
+		const wrapped = layoutTextCached(cache, provider, wrapping, LAYOUT_VERSION);
+		const unwrapped = layoutTextCached(cache, provider, single, LAYOUT_VERSION);
+		expect(wrapped.lines.length).toBeGreaterThan(1);
+		expect(unwrapped.lines.length).toBe(1);
+	});
+
 	it('evicts least recently used entries over the byte budget', async () => {
 		const provider = await fontPromise;
 		const cache = new LayoutCache(600);
