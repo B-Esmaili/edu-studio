@@ -253,6 +253,8 @@ export interface ModuleRegistry {
 	capabilityDescriptor(): CapabilityDescriptor;
 	describe(id: string): CapabilityDetail | undefined;
 	listExamples(query?: string): ExampleSummary[];
+	/** Full example document for an example id from listExamples (for example `core.intro`). */
+	getExample(key: string): ModuleExample | undefined;
 }
 
 export interface RegistryEnv {

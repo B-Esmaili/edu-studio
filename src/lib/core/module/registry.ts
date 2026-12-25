@@ -668,6 +668,11 @@ class Registry implements ModuleRegistry {
 			.sort((a, b) => a.id.localeCompare(b.id));
 	}
 
+	getExample(key: string): ModuleExample | undefined {
+		const entry = this.examples.find((stored) => stored.key === key);
+		return entry?.def;
+	}
+
 	private examplesFor(moduleId: string): ModuleExample[] {
 		return this.examples.filter((entry) => entry.moduleId === moduleId).map((entry) => entry.def);
 	}

@@ -2233,7 +2233,7 @@ Rules:
 |---|---|---|---|---|
 | 1 | `discover_capabilities` | `{ modules?: string[], kinds?: ('node'\|'animation'\|'simulation'\|'interaction'\|'operation')[], query?: string, mvpOnly?: boolean }` | `{ modules: [...], entries: [{id, kind, title, summary, tags, mvp}] }` | Compact search over the generated index. No side effects. |
 | 2 | `describe` | `{ id: string, includeExamples?: boolean }` | `{ id, kind, jsonSchema, docs, animatablePaths, constraints, examples?: [{title, summary, document}] }` | One capability at a time. Errors suggest close IDs. |
-| 3 | `search_examples` | `{ query: string, module?: string, limit?: number }` | `{ examples: [{ id, title, module, summary, document? }] }` | Few-shot material from registered module examples. Documents returned only when requested. |
+| 3 | `search_examples` | `{ query: string, module?: string, limit?: number }` | `{ examples: [{ id, title, module, summary, document? }] }` | Few-shot material from registered module examples. Returns the example document with each summary. |
 | 4 | `read_scene` | `{ include?: ('tree'\|'animations'\|'params'\|'interactions'\|'simulations'\|'issues'\|'settings')[] }` | `{ revision, settings, nodes (tree), animations, parameters, interactions, simulations, issues, duration }` | Default: everything except `issues` and raw definitions. Compact formatting. |
 | 5 | `apply_patch` | `{ baseRevision: number, ops: ScenePatchOp[], minSeverity?: 'error'\|'warning' }` | `{ ok, revision, createdIds?, issues }` | **The only write tool.** Atomic. `baseRevision` must match the current revision. |
 | 6 | `validate_scene` | `{}` | `{ ok, issues, stats }` | Runs schema, reference, semantic and budget validation (no render). |

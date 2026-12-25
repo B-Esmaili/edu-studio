@@ -101,7 +101,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
 		'Search the capability index of the declared modules. Returns ids, titles, summaries and tags.',
 	describe:
 		'Return the schema, docs, animatable paths, constraints and one example for one capability id.',
-	search_examples: 'Search registered module examples by text.',
+	search_examples:
+		'Search registered module examples by text. Returns summaries and full example documents.',
 	read_scene: 'Read the current scene document in compact form (tree, animations, parameters).',
 	apply_patch:
 		'The only write tool. Send a list of patch ops with baseRevision. Atomic: a failed patch changes nothing.',

@@ -528,7 +528,10 @@ export class ToolServer {
 		const limited = examples.slice(0, limit);
 		return {
 			ok: true,
-			examples: limited,
+			examples: limited.map((example) => {
+				const document = this.registry.getExample(example.id);
+				return { ...example, ...(document?.document !== undefined ? { document: document.document } : {}) };
+			}),
 			total: examples.length,
 			more: Math.max(0, examples.length - limited.length)
 		};

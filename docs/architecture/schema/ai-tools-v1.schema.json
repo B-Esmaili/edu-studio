@@ -65,7 +65,7 @@
     },
     {
       "name": "search_examples",
-      "description": "Search registered module examples by text.",
+      "description": "Search registered module examples by text. Returns summaries and full example documents.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

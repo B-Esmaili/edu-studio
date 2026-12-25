@@ -9,6 +9,8 @@ import { createCoreRegistry } from '../../../src/lib/modules/core/registry.ts';
 import { ToolServer, type PreviewRenderer, type ToolServerEvent } from '../../../src/lib/ai/tools/toolServer.ts';
 import { MockProvider } from '../../../src/lib/ai/providers/mock.ts';
 import type { ScenePatchOp } from '../../../src/lib/core/scene/patch.ts';
+import { validateDocument } from '../../../src/lib/core/scene/validate.ts';
+import { createSceneRuntime } from '../../../src/lib/core/scene/runtime.ts';
 import { loadTestFonts } from '../text/helpers.ts';
 import { fixture } from '../scene/helpers.ts';
 
@@ -99,7 +101,12 @@ describe('AI read tools (AI-002)', () => {
 		const tools = server();
 		const examples = await tools.execute('search_examples', { query: 'sphere' });
 		expect(examples.ok).toBe(true);
-		expect(Array.isArray(examples.examples)).toBe(true);
+		const list = examples.examples as Array<Record<string, unknown>>;
+		expect(list.length).toBeGreaterThan(0);
+		expect(list[0]!.id).toBe('core.intro');
+		expect(list[0]!.document).toBeDefined();
+		const none = await tools.execute('search_examples', { query: 'nonexistent' });
+		expect(none.examples).toEqual([]);
 
 		const unknownTool = await tools.execute('make_coffee', {});
 		expect(unknownTool.ok).toBe(false);
@@ -111,6 +118,20 @@ describe('AI read tools (AI-002)', () => {
 
 		const extraArg = await tools.execute('validate_scene', { extra: true });
 		expect(extraArg.ok).toBe(false);
+	});
+});
+
+describe('core module examples (AI-002)', () => {
+	it('registers examples that validate and compile', () => {
+		const summaries = REGISTRY.listExamples();
+		expect(summaries.map((entry) => entry.id)).toEqual(['core.intro', 'core.persian-label']);
+		for (const summary of summaries) {
+			const example = REGISTRY.getExample(summary.id);
+			expect(example).toBeDefined();
+			const validation = validateDocument(example!.document, { registry: REGISTRY });
+			expect(validation.ok).toBe(true);
+			expect(() => createSceneRuntime(example!.document, { fonts, registry: REGISTRY })).not.toThrow();
+		}
 	});
 });
 
