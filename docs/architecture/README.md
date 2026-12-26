@@ -1120,7 +1120,7 @@ All curves are evaluated to a `CurvePolyline`: flattened points plus cumulative 
 |---|---|---|---|---|
 | `core.group` | child nodes | transform inheritance | Build any assembly (coordinate frame, molecule, circuit) from parts. Children keep their own IDs and animation targets. | yes |
 | `transform` (geometry) | geometry, matrix | transformed geometry | Apply affine maps without node overhead | yes |
-| `extrude` | 2D polygon/path, `depth`, `bevel: 0` | prism/solid | Text mesh, gears, arrows from outlines, structural beams, letters | yes (neutral build; bevel chamfer bands) |
+| `extrude` | 2D polygon/path, `depth`, `bevel: 0` | prism/solid | Text mesh, gears, arrows from outlines, structural beams, letters | yes (neutral build; bevel chamfer bands; beveled hole caps must stay inside the inset outer cap and apart from other holes) |
 | `revolve` | 2D profile, axis, `angle`, `segments` | surface of revolution | Vases, lenses, solids of revolution for integrals, torus-like shapes | yes (GEOM-007) |
 | `sweep` | profile, path curve, optional twist | swept solid | Pipes, springs with non-circular wire, rails, tubes along curves | yes (GEOM-007) |
 | `loft` | ordered section curves | skin surface | Wings, organic forms, transitions | yes (GEOM-007) |

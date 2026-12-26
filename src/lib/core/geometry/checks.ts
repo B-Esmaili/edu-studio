@@ -9,12 +9,96 @@ import { extrudeProfiles } from './compose/extrude.ts';
 import {
 	buildGeometrySpec,
 	profileFromSpec,
+	stableGeometryJson,
 	type BuildGeometryOptions,
 	type GeometryResolver
 } from './primitives.ts';
 
 /** Default vertex limit for one geometry spec (docs section 8.6). */
 export const MAX_VERTICES_PER_SPEC = 50000;
+
+/** Small bounded cache of geometry check results keyed by spec content + referenced definitions + path. */
+export interface GeometryDiagnosticsCache {
+	readonly entries: Map<string, readonly Diagnostic[]>;
+	readonly maxEntries: number;
+}
+
+/** Create a diagnostics cache. Share it across runtimes that use the same registry and definitions. */
+export function createGeometryDiagnosticsCache(maxEntries = 128): GeometryDiagnosticsCache {
+	return { entries: new Map(), maxEntries: Math.max(1, Math.floor(maxEntries)) };
+}
+
+function cloneIssues(issues: readonly Diagnostic[]): Diagnostic[] {
+	return issues.map((issue) => ({
+		...issue,
+		...(issue.params ? { params: { ...issue.params } } : {})
+	}));
+}
+
+function readCache(cache: GeometryDiagnosticsCache, key: string): Diagnostic[] | null {
+	const hit = cache.entries.get(key);
+	if (!hit) return null;
+	// Refresh LRU order on a hit.
+	cache.entries.delete(key);
+	cache.entries.set(key, hit);
+	return cloneIssues(hit);
+}
+
+function writeCache(cache: GeometryDiagnosticsCache, key: string, issues: readonly Diagnostic[]): void {
+	if (cache.entries.has(key)) cache.entries.delete(key);
+	cache.entries.set(key, cloneIssues(issues));
+	while (cache.entries.size > cache.maxEntries) {
+		const oldest = cache.entries.keys().next().value;
+		if (oldest === undefined) break;
+		cache.entries.delete(oldest);
+	}
+}
+
+/** Collect referenced definitions the spec uses, so their changes invalidate the cache key. */
+function referencedDefinitions(
+	value: unknown,
+	resolveRef: GeometryResolver | undefined,
+	seen: Set<string>,
+	out: string[],
+	depth = 0
+): void {
+	if (depth > 32) return;
+	if (Array.isArray(value)) {
+		for (const item of value) referencedDefinitions(item, resolveRef, seen, out, depth + 1);
+		return;
+	}
+	if (value === null || typeof value !== 'object') return;
+	const record = value as Record<string, unknown>;
+	if (record.kind === 'ref' && typeof record.ref === 'string') {
+		const id = record.ref;
+		if (seen.has(id)) return;
+		seen.add(id);
+		const target = resolveRef?.(id);
+		if (target) {
+			out.push(`${id}:${stableGeometryJson(target)}`);
+			referencedDefinitions(target, resolveRef, seen, out, depth + 1);
+		} else {
+			out.push(`${id}:<missing>`);
+		}
+		return;
+	}
+	for (const child of Object.values(record)) {
+		referencedDefinitions(child, resolveRef, seen, out, depth + 1);
+	}
+}
+
+function diagnosticCacheKey(
+	spec: GeometrySpec,
+	resolveRef: GeometryResolver | undefined,
+	options: BuildGeometryOptions,
+	path: string
+): string {
+	const refs: string[] = [];
+	referencedDefinitions(spec, resolveRef, new Set(), refs);
+	refs.sort();
+	const evaluators = `${options.evalFunction ? 'f' : '-'}${options.evalParametric ? 'p' : '-'}`;
+	return `${path}|${evaluators}|${refs.join('|')}|${stableGeometryJson(spec)}`;
+}
 
 function degenerate(path: string, hint: string): Diagnostic {
 	return createDiagnostic('GEOM_DEGENERATE', { path, hint });
@@ -37,17 +121,25 @@ export function checkGeometrySpec(
 	resolveRef?: GeometryResolver,
 	options: BuildGeometryOptions = {},
 	path = 'geometry',
-	depth = 0
+	depth = 0,
+	cache?: GeometryDiagnosticsCache
 ): Diagnostic[] {
 	if (depth > 16) return [degenerate(path, 'Geometry nesting is too deep.')];
+	const cacheKey = depth === 0 && cache ? diagnosticCacheKey(spec, resolveRef, options, path) : null;
+	if (cache && cacheKey) {
+		const hit = readCache(cache, cacheKey);
+		if (hit) return hit;
+	}
 	const issues: Diagnostic[] = [];
 	switch (spec.kind) {
 		case 'ref': {
 			const target = resolveRef?.(spec.ref);
 			if (!target) {
-				return [createDiagnostic('GEOM_REF_MISSING', { path: `${path}/ref`, params: { id: spec.ref } })];
+				issues.push(createDiagnostic('GEOM_REF_MISSING', { path: `${path}/ref`, params: { id: spec.ref } }));
+			} else {
+				issues.push(...checkGeometrySpec(target, resolveRef, options, path, depth + 1));
 			}
-			return checkGeometrySpec(target, resolveRef, options, path, depth + 1);
+			break;
 		}
 		case 'curve': {
 			const result = evaluateCurve(spec.params.curve, options);
@@ -143,5 +235,6 @@ export function checkGeometrySpec(
 			}
 		}
 	}
+	if (cache && cacheKey) writeCache(cache, cacheKey, issues);
 	return issues;
 }

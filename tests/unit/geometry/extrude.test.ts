@@ -294,4 +294,99 @@ describe('geometry spec integration (GEOM-001/002/003)', () => {
 		const negative = extrudeProfiles([{ outer: square }], 1, -0.1);
 		expect(negative.ok).toBe(false);
 	});
+
+	it('bevels an extrude profile with a hole (ring) and keeps manifold edges, normals and bounds', () => {
+		const hole = [
+			[0.7, 0.7],
+			[0.7, 1.3],
+			[1.3, 1.3],
+			[1.3, 0.7]
+		] as Array<[number, number]>;
+		const bevel = 0.15;
+		const result = extrudeProfiles([{ outer: square, holes: [hole] }], 2, bevel);
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(result.issues).toEqual([]);
+		expectClosedManifold(result.data);
+		expectUnitNormals(result.data);
+		// Centered Z extent and full outer bounds come from the wall contour.
+		expect(result.data.bounds.min[2]).toBeCloseTo(-1, 6);
+		expect(result.data.bounds.max[2]).toBeCloseTo(1, 6);
+		expect(result.data.bounds.min[0]).toBeCloseTo(0, 6);
+		expect(result.data.bounds.max[0]).toBeCloseTo(2, 6);
+		expect(result.data.bounds.min[1]).toBeCloseTo(0, 6);
+		expect(result.data.bounds.max[1]).toBeCloseTo(2, 6);
+		// Caps: the outer contour is inset by the bevel and the hole opens by the bevel.
+		let front = 0;
+		let back = 0;
+		for (let i = 0; i < result.data.normals.length; i += 3) {
+			const nz = result.data.normals[i + 2]!;
+			if (Math.abs(nz) > 0.999) {
+				if (nz > 0) front++;
+				else back++;
+				const x = result.data.positions[i]!;
+				const y = result.data.positions[i + 1]!;
+				expect(x).toBeGreaterThanOrEqual(bevel - 1e-5);
+				expect(x).toBeLessThanOrEqual(2 - bevel + 1e-5);
+				expect(y).toBeGreaterThanOrEqual(bevel - 1e-5);
+				expect(y).toBeLessThanOrEqual(2 - bevel + 1e-5);
+			}
+		}
+		expect(front).toBeGreaterThan(0);
+		expect(back).toBeGreaterThan(0);
+		// Caps face outward in Z; walls and chamfers face away from the solid center (1, 1)
+		// on the outer contour and toward the hole center on the hole contour.
+		for (let i = 0; i < result.data.normals.length; i += 3) {
+			const x = result.data.positions[i]!;
+			const y = result.data.positions[i + 1]!;
+			const z = result.data.positions[i + 2]!;
+			const nx = result.data.normals[i]!;
+			const ny = result.data.normals[i + 1]!;
+			const nz = result.data.normals[i + 2]!;
+			if (Math.abs(nz) > 0.999) {
+				expect(nz * (z < 0 ? -1 : 1)).toBeGreaterThan(0);
+				continue;
+			}
+			const dx = x - 1;
+			const dy = y - 1;
+			if (Math.max(Math.abs(dx), Math.abs(dy)) > 0.6) {
+				expect(nx * dx + ny * dy).toBeGreaterThan(0);
+			} else {
+				expect(nx * -dx + ny * -dy).toBeGreaterThan(0);
+			}
+		}
+		// Hole wall and cap vertices sit on the expanded hole outline (0.7 - 0.15 .. 1.3 + 0.15).
+		let holeCapVertices = 0;
+		for (let i = 0; i < result.data.normals.length; i += 3) {
+			if (Math.abs(result.data.normals[i + 2]!) <= 0.999) continue;
+			const x = result.data.positions[i]!;
+			const y = result.data.positions[i + 1]!;
+			if (Math.abs(x - 0.7 + bevel) < 1e-5 || Math.abs(x - 1.3 - bevel) < 1e-5) holeCapVertices++;
+			if (Math.abs(y - 0.7 + bevel) < 1e-5 || Math.abs(y - 1.3 - bevel) < 1e-5) holeCapVertices++;
+		}
+		expect(holeCapVertices).toBeGreaterThan(0);
+		// The chamfer removes material from the sharp ring prism: area (4 - 0.36) x 2.
+		const volume = meshVolume(result.data);
+		expect(volume).toBeLessThan((4 - 0.36) * 2);
+		expect(volume).toBeGreaterThan(0);
+
+		const tooLarge = extrudeProfiles([{ outer: square, holes: [hole] }], 0.5, 0.3);
+		expect(tooLarge.ok).toBe(false);
+		if (!tooLarge.ok) expect(tooLarge.issues[0]?.code).toBe('GEOM_DEGENERATE');
+
+		// A narrow but positive ring wall (0.08 on each side) is valid.
+		const narrow = extrudeProfiles([{ outer: square, holes: [hole] }], 2, 0.31);
+		expect(narrow.ok).toBe(true);
+		if (narrow.ok) {
+			expectClosedManifold(narrow.data);
+			expectUnitNormals(narrow.data);
+		}
+		// At bevel 0.36 the hole cap (0.34..1.66) crosses the inset outer cap (0.36..1.64).
+		const crossing = extrudeProfiles([{ outer: square, holes: [hole] }], 2, 0.36);
+		expect(crossing.ok).toBe(false);
+		if (!crossing.ok) {
+			expect(crossing.issues[0]?.code).toBe('GEOM_DEGENERATE');
+			expect(crossing.issues[0]?.path).toBe('profiles/0/holes/0');
+		}
+	});
 });

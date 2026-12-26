@@ -724,7 +724,7 @@ export function buildGeometrySpec(
 
 /** Deterministic 32-bit FNV-1a hash of a geometry spec, as 8 hex digits. */
 export function geometryHash(spec: unknown): string {
-	const text = stableJson(spec);
+	const text = stableGeometryJson(spec);
 	let hash = 0x811c9dc5;
 	for (let i = 0; i < text.length; i++) {
 		hash ^= text.charCodeAt(i);
@@ -733,14 +733,15 @@ export function geometryHash(spec: unknown): string {
 	return hash.toString(16).padStart(8, '0');
 }
 
-function stableJson(value: unknown): string {
+/** Canonical JSON text for a geometry spec (sorted keys, undefined dropped). */
+export function stableGeometryJson(value: unknown): string {
 	if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
-	if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+	if (Array.isArray(value)) return `[${value.map(stableGeometryJson).join(',')}]`;
 	const record = value as Record<string, unknown>;
 	const keys = Object.keys(record)
 		.filter((key) => record[key] !== undefined)
 		.sort();
-	return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`;
+	return `{${keys.map((key) => `${JSON.stringify(key)}:${stableGeometryJson(record[key])}`).join(',')}}`;
 }
 
 export type { PrimitiveGeometry };

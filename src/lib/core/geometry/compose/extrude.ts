@@ -105,6 +105,33 @@ function pointInPolygon(point: Vec2, polygon: readonly Vec2[]): boolean {
 	return inside;
 }
 
+/** True when an inner contour leaves its outer contour: a vertex is outside or edges cross. */
+function contourEscapes(inner: readonly Vec2[], outer: readonly Vec2[]): boolean {
+	for (const point of inner) if (!pointInPolygon(point, outer)) return true;
+	for (let i = 0; i < inner.length; i++) {
+		const i0 = inner[i]!;
+		const i1 = inner[(i + 1) % inner.length]!;
+		for (let j = 0; j < outer.length; j++) {
+			if (segmentsProperlyIntersect(i0, i1, outer[j]!, outer[(j + 1) % outer.length]!)) return true;
+		}
+	}
+	return false;
+}
+
+/** True when two closed contours overlap: one contains the other or edges cross. */
+function contoursOverlap(a: readonly Vec2[], b: readonly Vec2[]): boolean {
+	for (const point of a) if (pointInPolygon(point, b)) return true;
+	for (const point of b) if (pointInPolygon(point, a)) return true;
+	for (let i = 0; i < a.length; i++) {
+		const a0 = a[i]!;
+		const a1 = a[(i + 1) % a.length]!;
+		for (let j = 0; j < b.length; j++) {
+			if (segmentsProperlyIntersect(a0, a1, b[j]!, b[(j + 1) % b.length]!)) return true;
+		}
+	}
+	return false;
+}
+
 class ShellBuilder {
 	positions: number[] = [];
 	normals: number[] = [];
@@ -339,6 +366,35 @@ export function extrudeProfiles(
 					ok: false,
 					issues: [degenerate(`profiles/${profileIndex}`, 'The bevel is too large for a hole contour.')]
 				};
+			}
+			// Bevel moves the outer edge in and each hole edge out. Reject bevels
+			// where a cap hole reaches the cap outer contour or another hole.
+			for (let holeIndex = 0; holeIndex < insetHoles.length; holeIndex++) {
+				const insetHole = insetHoles[holeIndex]!;
+				if (contourEscapes(insetHole, insetOuter)) {
+					return {
+						ok: false,
+						issues: [
+							degenerate(
+								`profiles/${profileIndex}/holes/${holeIndex}`,
+								'The bevel is too large: the hole reaches the inset outer contour.'
+							)
+						]
+					};
+				}
+				for (let other = holeIndex + 1; other < insetHoles.length; other++) {
+					if (contoursOverlap(insetHole, insetHoles[other]!)) {
+						return {
+							ok: false,
+							issues: [
+								degenerate(
+									`profiles/${profileIndex}/holes/${holeIndex}`,
+									'The bevel is too large: two hole contours meet.'
+								)
+							]
+						};
+					}
+				}
 			}
 			const capContours: Vec2[][] = [insetOuter, ...insetHoles];
 			addCaps(capContours, front, back);

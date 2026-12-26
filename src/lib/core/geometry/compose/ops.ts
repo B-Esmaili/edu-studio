@@ -329,8 +329,22 @@ export function revolveContour(
 	angle: number,
 	segments: number
 ): MeshBuffers | null {
-	if (contour.length < 2) return null;
+	if (contour.length < 3) return null;
 	if (!Number.isFinite(angle) || angle === 0) return null;
+	// A revolve profile is a closed 2D loop. Drop a repeated closing point and
+	// normalize to CCW so the surface normals point out of the solid.
+	let outline: Vec2[] = contour.slice();
+	const first = outline[0]!;
+	const last = outline[outline.length - 1]!;
+	if (Math.hypot(first[0] - last[0], first[1] - last[1]) < 1e-9) outline = outline.slice(0, -1);
+	if (outline.length < 3) return null;
+	let area2 = 0;
+	for (let i = 0; i < outline.length; i++) {
+		const p = outline[i]!;
+		const q = outline[(i + 1) % outline.length]!;
+		area2 += p[0] * q[1] - q[0] * p[1];
+	}
+	if (area2 < 0) outline = outline.reverse();
 	const axis = normalize(sub(axisEnd, axisStart));
 	const ref: Vec3 = Math.abs(axis[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
 	const u = normalize(cross(ref, axis));
@@ -340,8 +354,8 @@ export function revolveContour(
 	const ringCount = full ? seg : seg + 1;
 	const positions: number[] = [];
 	const indices: number[] = [];
-	for (let i = 0; i < contour.length; i++) {
-		const [radius, height] = contour[i]!;
+	for (let i = 0; i < outline.length; i++) {
+		const [radius, height] = outline[i]!;
 		for (let j = 0; j < ringCount; j++) {
 			const theta = (angle * j) / seg;
 			const radial = add(scale(u, Math.cos(theta) * radius), scale(v, Math.sin(theta) * radius));
@@ -349,13 +363,14 @@ export function revolveContour(
 			positions.push(p[0], p[1], p[2]);
 		}
 	}
-	for (let i = 0; i < contour.length - 1; i++) {
+	for (let i = 0; i < outline.length; i++) {
+		const nextProfile = (i + 1) % outline.length;
 		for (let j = 0; j < seg; j++) {
 			const jNext = full ? (j + 1) % ringCount : j + 1;
 			const a = i * ringCount + j;
 			const b = i * ringCount + jNext;
-			const c = (i + 1) * ringCount + j;
-			const d = (i + 1) * ringCount + jNext;
+			const c = nextProfile * ringCount + j;
+			const d = nextProfile * ringCount + jNext;
 			indices.push(a, b, c, c, b, d);
 		}
 	}

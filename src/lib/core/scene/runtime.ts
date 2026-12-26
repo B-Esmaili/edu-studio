@@ -12,8 +12,14 @@ import { layoutText } from '../text/layout.ts';
 import { LayoutCache, layoutKey, layoutTextCached } from '../text/cache.ts';
 import { LAYOUT_VERSION } from '../text/layout.ts';
 import { resolveLocalizedText } from './normalize.ts';
-import { checkGeometrySpec } from '../geometry/checks.ts';
+import {
+	checkGeometrySpec,
+	createGeometryDiagnosticsCache,
+	type GeometryDiagnosticsCache
+} from '../geometry/checks.ts';
 import { createGeometryBuildOptions } from './geometryEval.ts';
+
+export { createGeometryDiagnosticsCache, type GeometryDiagnosticsCache };
 
 export interface SceneRuntimeOptions {
 	registry?: ModuleRegistry;
@@ -23,6 +29,8 @@ export interface SceneRuntimeOptions {
 	contentLocale?: string;
 	/** Optional shared layout cache. */
 	layoutCache?: LayoutCache;
+	/** Optional shared geometry diagnostics cache (reuses specs across runtimes). */
+	geometryDiagnosticsCache?: GeometryDiagnosticsCache;
 }
 
 export interface ResolvedNodeText {
@@ -96,6 +104,7 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 	if (!result.ok || !result.compiled) throw new SceneCompileError(result.issues);
 	const compiled = result.compiled;
 	const cache = opts.layoutCache ?? new LayoutCache();
+	const geometryDiagnosticsCache = opts.geometryDiagnosticsCache ?? createGeometryDiagnosticsCache();
 
 	const findNode = (nodeId: string): { props: Record<string, unknown>; space: string } | null => {
 		const search = (nodes: typeof compiled.nodes): { props: Record<string, unknown>; space: string } | null => {
@@ -264,7 +273,7 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 				if (!item.geometry || item.text) continue;
 				const nodePath = nodePaths.get(item.nodeId) ?? `nodes/${item.nodeId}`;
 				const geomPath = `${nodePath}/props/geometry`;
-				for (const issue of checkGeometrySpec(item.geometry, resolver, buildOptions, geomPath)) {
+				for (const issue of checkGeometrySpec(item.geometry, resolver, buildOptions, geomPath, 0, geometryDiagnosticsCache)) {
 					out.push({
 						...issue,
 						nodeId: item.nodeId,

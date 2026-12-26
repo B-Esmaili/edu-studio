@@ -2,7 +2,7 @@
 	import { browser } from '$app/env';
 	import { i18n } from '#lib/ui/i18n.svelte.ts';
 	import { getAppRegistry, createDemoDocument } from '#lib/modules/core/index.ts';
-	import { createSceneRuntime, type SceneRuntime } from '#lib/core/scene/runtime.ts';
+	import { createSceneRuntime, createGeometryDiagnosticsCache, type SceneRuntime } from '#lib/core/scene/runtime.ts';
 	import { compileScene } from '#lib/core/scene/compile.ts';
 	import { serializeDocument } from '#lib/core/ir/serialize.ts';
 	import { loadDocument } from '#lib/core/scene/load.ts';
@@ -18,6 +18,8 @@
 	import LanguageSwitch from '#lib/ui/LanguageSwitch.svelte';
 
 	const registry = getAppRegistry();
+	// Reuse geometry diagnostics across studio updates when specs and definitions do not change.
+	const geometryDiagnosticsCache = createGeometryDiagnosticsCache();
 
 	let doc = $state.raw<SceneDocument>(createDemoDocument());
 	let fonts = $state.raw<FontProvider | null>(null);
@@ -52,7 +54,7 @@
 	const runtime = $derived.by<SceneRuntime | null>(() => {
 		if (!fonts) return null;
 		try {
-			return createSceneRuntime(doc, { registry, fonts });
+			return createSceneRuntime(doc, { registry, fonts, geometryDiagnosticsCache });
 		} catch {
 			return null;
 		}
@@ -62,9 +64,7 @@
 	const textIssues = $derived.by(() =>
 		runtime ? runtime.textDiagnostics(0, undefined, { contentLocale: i18n.contentLocale }) : []
 	);
-	const geometryIssues = $derived.by(() =>
-		runtime ? runtime.geometryDiagnostics(0, undefined, { contentLocale: i18n.contentLocale }) : []
-	);
+	const geometryIssues = $derived.by(() => (runtime ? runtime.geometryDiagnostics(0) : []));
 	const issues = $derived([...compiled.issues, ...textIssues, ...geometryIssues]);
 	const duration = $derived(runtime?.duration ?? 0);
 
