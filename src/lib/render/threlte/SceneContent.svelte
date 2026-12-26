@@ -6,6 +6,7 @@
 	import type { FontProvider } from '../../core/text/types.ts';
 	import type { ModuleRegistry } from '../../core/module/sdk.ts';
 	import type { FrameState } from '../../core/scene/frame.ts';
+	import type { GeometryBuildCache } from '../../core/geometry/cache.ts';
 
 	interface Props {
 		runtime: SceneRuntime;
@@ -13,6 +14,7 @@
 		time?: number;
 		contentLocale?: string;
 		registry?: ModuleRegistry;
+		geometryBuildCache?: GeometryBuildCache;
 		overlay?: HTMLCanvasElement;
 		width?: number;
 		height?: number;
@@ -32,6 +34,7 @@
 		time = 0,
 		contentLocale,
 		registry,
+		geometryBuildCache,
 		overlay,
 		width = 1280,
 		height = 720,
@@ -102,6 +105,7 @@
 		const next = new SceneBinder(scene, {
 			fonts: fontProvider,
 			...(registry ? { registry } : {}),
+			...(geometryBuildCache ? { geometryBuildCache } : {}),
 			...(runtime.compiled.definitions ? { definitions: runtime.compiled.definitions } : {})
 		});
 		binder = next;

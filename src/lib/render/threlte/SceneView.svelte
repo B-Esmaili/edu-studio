@@ -6,6 +6,7 @@
 	import type { FontProvider } from '../../core/text/types.ts';
 	import type { ModuleRegistry } from '../../core/module/sdk.ts';
 	import type { FrameState } from '../../core/scene/frame.ts';
+	import type { GeometryBuildCache } from '../../core/geometry/cache.ts';
 	import { dev } from '$app/env';
 
 	interface Props {
@@ -14,6 +15,7 @@
 		time?: number;
 		contentLocale?: string;
 		registry?: ModuleRegistry;
+		geometryBuildCache?: GeometryBuildCache;
 		width?: number;
 		height?: number;
 		onstats?: (stats: FrameState['stats']) => void;
@@ -25,6 +27,7 @@
 		time = 0,
 		contentLocale,
 		registry,
+		geometryBuildCache,
 		width = 1280,
 		height = 720,
 		onstats
@@ -81,6 +84,7 @@
 			{time}
 			{contentLocale}
 			{registry}
+			{geometryBuildCache}
 			{overlay}
 			{width}
 			{height}

@@ -38,5 +38,5 @@ export function createGeometryBuildOptions(registry?: ModuleRegistry): BuildGeom
 			return null;
 		}
 	};
-	return { evalFunction, evalParametric };
+	return { evalFunction, evalParametric, ...(registry ? { cacheScope: registry } : {}) };
 }

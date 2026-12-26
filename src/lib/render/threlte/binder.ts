@@ -9,11 +9,11 @@ import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import {
-	buildGeometrySpec,
 	geometryHash,
 	type BuiltGeometry,
 	type GeometryResolver
 } from '../../core/geometry/primitives.ts';
+import { buildGeometrySpecCached, createGeometryBuildCache, type GeometryBuildCache } from '../../core/geometry/cache.ts';
 import type { GeometrySpec } from '../../core/ir/types.ts';
 import type { FrameState, RenderItem } from '../../core/scene/frame.ts';
 import type { FontProvider } from '../../core/text/types.ts';
@@ -67,6 +67,8 @@ export interface SceneBinderOptions {
 	registry?: ModuleRegistry;
 	/** Geometry cache byte limit (LRU, default 64 MB). */
 	maxGeometryCacheBytes?: number;
+	/** Optional shared neutral geometry build cache (shared with diagnostics). */
+	geometryBuildCache?: GeometryBuildCache;
 }
 
 export interface ApplyOptions {
@@ -85,6 +87,7 @@ export class SceneBinder {
 	private readonly lightGroup = new THREE.Group();
 	private definitions: Record<string, GeometrySpec> | undefined;
 	private readonly buildOptions: BuildGeometryOptions;
+	private readonly geometryBuildCache: GeometryBuildCache;
 	private readonly geometryCache = new Map<string, CachedGeometry>();
 	private readonly maxGeometryCacheBytes: number;
 	private cacheBytes = 0;
@@ -97,6 +100,7 @@ export class SceneBinder {
 		this.overlay = new OverlayRenderer(options.fonts, options.layoutCache ?? new LayoutCache());
 		this.definitions = options.definitions;
 		this.buildOptions = createGeometryBuildOptions(options.registry);
+		this.geometryBuildCache = options.geometryBuildCache ?? createGeometryBuildCache();
 		this.maxGeometryCacheBytes = Math.max(
 			1,
 			options.maxGeometryCacheBytes ?? DEFAULT_GEOMETRY_CACHE_BYTES
@@ -217,7 +221,7 @@ export class SceneBinder {
 			const resolver: GeometryResolver | undefined = this.definitions
 				? (key: string) => this.definitions?.[key]
 				: undefined;
-			built = buildGeometrySpec(item.geometry, resolver, 0, this.buildOptions);
+			built = buildGeometrySpecCached(item.geometry, resolver, this.buildOptions, this.geometryBuildCache);
 			if (!built) return;
 			const specMatrices = built.kind === 'instanced' ? built.matrices : item.instances;
 			const lineWidth = item.material.line?.width ?? 1;

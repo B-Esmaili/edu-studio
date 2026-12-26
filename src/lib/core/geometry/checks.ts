@@ -13,6 +13,16 @@ import {
 	type BuildGeometryOptions,
 	type GeometryResolver
 } from './primitives.ts';
+import {
+	createGeometryBuildCache,
+	geometryBuildKey,
+	getCachedGeometryBuild,
+	referencedDefinitions,
+	setCachedGeometryBuild,
+	type GeometryBuildCache
+} from './cache.ts';
+
+export { createGeometryBuildCache, type GeometryBuildCache };
 
 /** Default vertex limit for one geometry spec (docs section 8.6). */
 export const MAX_VERTICES_PER_SPEC = 50000;
@@ -54,39 +64,6 @@ function writeCache(cache: GeometryDiagnosticsCache, key: string, issues: readon
 	}
 }
 
-/** Collect referenced definitions the spec uses, so their changes invalidate the cache key. */
-function referencedDefinitions(
-	value: unknown,
-	resolveRef: GeometryResolver | undefined,
-	seen: Set<string>,
-	out: string[],
-	depth = 0
-): void {
-	if (depth > 32) return;
-	if (Array.isArray(value)) {
-		for (const item of value) referencedDefinitions(item, resolveRef, seen, out, depth + 1);
-		return;
-	}
-	if (value === null || typeof value !== 'object') return;
-	const record = value as Record<string, unknown>;
-	if (record.kind === 'ref' && typeof record.ref === 'string') {
-		const id = record.ref;
-		if (seen.has(id)) return;
-		seen.add(id);
-		const target = resolveRef?.(id);
-		if (target) {
-			out.push(`${id}:${stableGeometryJson(target)}`);
-			referencedDefinitions(target, resolveRef, seen, out, depth + 1);
-		} else {
-			out.push(`${id}:<missing>`);
-		}
-		return;
-	}
-	for (const child of Object.values(record)) {
-		referencedDefinitions(child, resolveRef, seen, out, depth + 1);
-	}
-}
-
 function diagnosticCacheKey(
 	spec: GeometrySpec,
 	resolveRef: GeometryResolver | undefined,
@@ -122,7 +99,8 @@ export function checkGeometrySpec(
 	options: BuildGeometryOptions = {},
 	path = 'geometry',
 	depth = 0,
-	cache?: GeometryDiagnosticsCache
+	cache?: GeometryDiagnosticsCache,
+	buildCache?: GeometryBuildCache
 ): Diagnostic[] {
 	if (depth > 16) return [degenerate(path, 'Geometry nesting is too deep.')];
 	const cacheKey = depth === 0 && cache ? diagnosticCacheKey(spec, resolveRef, options, path) : null;
@@ -130,6 +108,17 @@ export function checkGeometrySpec(
 		const hit = readCache(cache, cacheKey);
 		if (hit) return hit;
 	}
+	const buildKey = depth === 0 && buildCache ? geometryBuildKey(spec, resolveRef, options, buildCache) : null;
+	const build = (target: GeometrySpec, resolve: GeometryResolver | undefined, level: number): ReturnType<typeof buildGeometrySpec> => {
+		if (buildCache && buildKey && level === 0) {
+			const hit = getCachedGeometryBuild(buildCache, buildKey);
+			if (hit !== undefined) return hit;
+			const built = buildGeometrySpec(target, resolve, level, options);
+			setCachedGeometryBuild(buildCache, buildKey, built);
+			return built;
+		}
+		return buildGeometrySpec(target, resolve, level, options);
+	};
 	const issues: Diagnostic[] = [];
 	switch (spec.kind) {
 		case 'ref': {
@@ -161,6 +150,9 @@ export function checkGeometrySpec(
 				break;
 			}
 			const result = extrudeProfiles(profiles, spec.depth, spec.bevel ?? 0);
+			if (buildCache && buildKey) {
+				setCachedGeometryBuild(buildCache, buildKey, result.ok ? { kind: 'mesh', data: result.data } : null);
+			}
 			issues.push(...prefixPaths(result.issues, path));
 			if (!result.ok && result.issues.length === 0) issues.push(degenerate(path, 'The profile produced no triangles.'));
 			break;
@@ -203,7 +195,7 @@ export function checkGeometrySpec(
 		case 'parametric':
 			if (!options.evalParametric) {
 				issues.push(degenerate(`${path}/position`, 'Parametric geometry needs an expression evaluator.'));
-			} else if (!buildGeometrySpec(spec, resolveRef, depth, options)) {
+			} else if (!build(spec, resolveRef, depth)) {
 				issues.push(
 					degenerate(
 						`${path}/position`,
@@ -215,13 +207,13 @@ export function checkGeometrySpec(
 			}
 			break;
 		default:
-			if (!buildGeometrySpec(spec, resolveRef, depth, options)) {
+			if (!build(spec, resolveRef, depth)) {
 				issues.push(degenerate(path, 'The geometry spec is not valid or cannot be built.'));
 			}
 			break;
 	}
 	if (depth === 0) {
-		const built = buildGeometrySpec(spec, resolveRef, 0, options);
+		const built = build(spec, resolveRef, 0);
 		if (built && (built.kind === 'mesh' || built.kind === 'instanced')) {
 			const vertices = built.data.positions.length / 3;
 			if (vertices > MAX_VERTICES_PER_SPEC) {

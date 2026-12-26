@@ -469,6 +469,8 @@ export interface BuildGeometryOptions extends CurveOptions {
 	depth?: number;
 	/** Expression evaluator for `parametricSurface` and `parametric` specs (u, v -> vec3). */
 	evalParametric?: ParametricEvaluator;
+	/** Object that identifies the evaluator set (for example the module registry) in build cache keys. */
+	cacheScope?: object;
 }
 
 function asMeshBuilt(data: MeshBuffers | null): BuiltGeometry | null {

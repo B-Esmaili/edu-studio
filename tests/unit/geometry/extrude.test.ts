@@ -389,4 +389,80 @@ describe('geometry spec integration (GEOM-001/002/003)', () => {
 			expect(crossing.issues[0]?.path).toBe('profiles/0/holes/0');
 		}
 	});
+
+	it('rejects beveled holes that touch the inset outer contour', () => {
+		// Bevel 0.2: inset outer is [0.2, 1.8]^2. Hole [0.4, 1.4]^2 expands to
+		// [0.2, 1.6]^2, so its left edge lies along the inset outer left edge.
+		const edgeTouchHole = [
+			[0.4, 0.8],
+			[0.4, 1.2],
+			[1.4, 1.2],
+			[1.4, 0.8]
+		] as Array<[number, number]>;
+		const edgeTouch = extrudeProfiles([{ outer: square, holes: [edgeTouchHole] }], 2, 0.2);
+		expect(edgeTouch.ok).toBe(false);
+		if (!edgeTouch.ok) {
+			expect(edgeTouch.issues[0]?.code).toBe('GEOM_DEGENERATE');
+			expect(edgeTouch.issues[0]?.path).toBe('profiles/0/holes/0');
+		}
+
+		// Hole [0.4, 1.4]^2 expands to [0.2, 1.6]^2: only its corner (0.2, 0.2)
+		// touches the inset outer corner.
+		const cornerTouchHole = [
+			[0.4, 0.4],
+			[0.4, 1.4],
+			[1.4, 1.4],
+			[1.4, 0.4]
+		] as Array<[number, number]>;
+		const cornerTouch = extrudeProfiles([{ outer: square, holes: [cornerTouchHole] }], 2, 0.2);
+		expect(cornerTouch.ok).toBe(false);
+		if (!cornerTouch.ok) {
+			expect(cornerTouch.issues[0]?.code).toBe('GEOM_DEGENERATE');
+			expect(cornerTouch.issues[0]?.path).toBe('profiles/0/holes/0');
+		}
+	});
+
+	it('rejects beveled holes that touch each other', () => {
+		const bigOuter = [
+			[0, 0],
+			[4, 0],
+			[4, 4],
+			[0, 4]
+		] as Array<[number, number]>;
+		// Bevel 0.1: hole A [0.5, 1.5]^2 expands to [0.4, 1.6]^2.
+		const holeA = [
+			[0.5, 0.5],
+			[0.5, 1.5],
+			[1.5, 1.5],
+			[1.5, 0.5]
+		] as Array<[number, number]>;
+		// Edge touch: hole B expands to [1.6, 2.8] x [0.8, 2.0] and shares x = 1.6.
+		const edgeHoleB = [
+			[1.7, 0.9],
+			[1.7, 1.9],
+			[2.7, 1.9],
+			[2.7, 0.9]
+		] as Array<[number, number]>;
+		const edgeTouch = extrudeProfiles([{ outer: bigOuter, holes: [holeA, edgeHoleB] }], 2, 0.1);
+		expect(edgeTouch.ok).toBe(false);
+		if (!edgeTouch.ok) {
+			expect(edgeTouch.issues[0]?.code).toBe('GEOM_DEGENERATE');
+			expect(edgeTouch.issues[0]?.path).toBe('profiles/0/holes/0');
+		}
+
+		// Vertex touch: hole B [1.7, 2.7]^2 expands to [1.6, 2.8]^2 and touches
+		// hole A at the corner (1.6, 1.6).
+		const cornerHoleB = [
+			[1.7, 1.7],
+			[1.7, 2.7],
+			[2.7, 2.7],
+			[2.7, 1.7]
+		] as Array<[number, number]>;
+		const cornerTouch = extrudeProfiles([{ outer: bigOuter, holes: [holeA, cornerHoleB] }], 2, 0.1);
+		expect(cornerTouch.ok).toBe(false);
+		if (!cornerTouch.ok) {
+			expect(cornerTouch.issues[0]?.code).toBe('GEOM_DEGENERATE');
+			expect(cornerTouch.issues[0]?.path).toBe('profiles/0/holes/0');
+		}
+	});
 });

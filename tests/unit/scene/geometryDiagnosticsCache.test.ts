@@ -15,13 +15,61 @@ vi.mock('../../../src/lib/core/geometry/primitives.ts', async (importOriginal) =
 	};
 });
 
-import { createSceneRuntime, createGeometryDiagnosticsCache } from '../../../src/lib/core/scene/runtime.ts';
+import * as THREE from 'three';
+import { createSceneRuntime, createGeometryDiagnosticsCache, createGeometryBuildCache } from '../../../src/lib/core/scene/runtime.ts';
+import { SceneBinder } from '../../../src/lib/render/threlte/binder.ts';
+import type { FrameState, RenderItem } from '../../../src/lib/core/scene/frame.ts';
+import type { FontProvider } from '../../../src/lib/core/text/types.ts';
 import { createCoreRegistry, createDemoDocument } from '../../../src/lib/modules/core/index.ts';
 import { checkGeometrySpec, createGeometryDiagnosticsCache as createCheckCache } from '../../../src/lib/core/geometry/checks.ts';
 import { createGeometryBuildOptions } from '../../../src/lib/core/scene/geometryEval.ts';
 import type { GeometrySpec } from '../../../src/lib/core/ir/types.ts';
 
 const REGISTRY = createCoreRegistry();
+const FONTS: FontProvider = { resolve: () => [], list: () => [] };
+const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+function frameWith(item: RenderItem): FrameState {
+	return {
+		time: 0,
+		params: {},
+		camera: { projection: 'perspective', position: [0, 4, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 50, zoom: 1 },
+		lights: [],
+		items: [item],
+		sim: {},
+		stats: { items: 1, glyphs: 0, instances: 0, missingGlyphs: 0 },
+		background: '#0f172a',
+		width: 1280,
+		height: 720,
+		contentLocale: 'en',
+		missingGlyphs: 0
+	};
+}
+
+function renderItem(geometry: GeometrySpec): RenderItem {
+	return {
+		key: 'shape',
+		nodeId: 'shape',
+		type: 'core.mesh',
+		space: 'world',
+		geometry,
+		world: identity,
+		material: {
+			color: '#93c5fd',
+			opacity: 1,
+			unlit: true,
+			metalness: 0,
+			roughness: 1,
+			emissive: null,
+			side: 'front',
+			depthTest: true,
+			line: null
+		},
+		opacity: 1,
+		visible: true,
+		order: 0
+	};
+}
 
 function sceneWithGeometry(geometry: GeometrySpec) {
 	return {
@@ -110,5 +158,52 @@ describe('geometry diagnostics cache', () => {
 		const changed = createSceneRuntime(doc(2), { registry: REGISTRY, geometryDiagnosticsCache: cache });
 		expect(changed.geometryDiagnostics(0)).toEqual([]);
 		expect(buildCalls.count).toBeGreaterThan(buildsAfterFirst);
+	});
+
+	it('shares one build cache between diagnostics and the binder', () => {
+		const buildCache = createGeometryBuildCache();
+		const geometry: GeometrySpec = { kind: 'sphere', params: { radius: 1.5 } };
+		const rt = createSceneRuntime(sceneWithGeometry(geometry), {
+			registry: REGISTRY,
+			geometryBuildCache: buildCache
+		});
+		expect(rt.geometryDiagnostics(0)).toEqual([]);
+		const buildsAfterDiagnostics = buildCalls.count;
+		expect(buildsAfterDiagnostics).toBe(1);
+
+		const scene = new THREE.Scene();
+		const binder = new SceneBinder(scene, {
+			fonts: FONTS,
+			registry: REGISTRY,
+			geometryBuildCache: buildCache
+		});
+		binder.apply(frameWith(renderItem({ kind: 'sphere', params: { radius: 1.5 } })));
+		expect(binder.geometryCacheSize).toBe(1);
+		expect(buildCalls.count).toBe(buildsAfterDiagnostics);
+		binder.dispose();
+
+		// Extrude diagnostics also fill the build cache for the binder.
+		buildCalls.count = 0;
+		const extrude: GeometrySpec = {
+			kind: 'extrude',
+			of: { kind: 'polygon', params: { points: [[0, 0], [2, 0], [2, 2], [0, 2]] } },
+			depth: 1,
+			bevel: 0.1
+		};
+		const extrudeRuntime = createSceneRuntime(sceneWithGeometry(extrude), {
+			registry: REGISTRY,
+			geometryBuildCache: buildCache
+		});
+		expect(extrudeRuntime.geometryDiagnostics(0)).toEqual([]);
+		const buildsAfterExtrudeDiagnostics = buildCalls.count;
+		const extrudeBinder = new SceneBinder(new THREE.Scene(), {
+			fonts: FONTS,
+			registry: REGISTRY,
+			geometryBuildCache: buildCache
+		});
+		extrudeBinder.apply(frameWith(renderItem(extrude)));
+		expect(extrudeBinder.geometryCacheSize).toBe(1);
+		expect(buildCalls.count).toBe(buildsAfterExtrudeDiagnostics);
+		extrudeBinder.dispose();
 	});
 });

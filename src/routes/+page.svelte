@@ -2,7 +2,7 @@
 	import { browser } from '$app/env';
 	import { i18n } from '#lib/ui/i18n.svelte.ts';
 	import { getAppRegistry, createDemoDocument } from '#lib/modules/core/index.ts';
-	import { createSceneRuntime, createGeometryDiagnosticsCache, type SceneRuntime } from '#lib/core/scene/runtime.ts';
+	import { createSceneRuntime, createGeometryDiagnosticsCache, createGeometryBuildCache, type SceneRuntime } from '#lib/core/scene/runtime.ts';
 	import { compileScene } from '#lib/core/scene/compile.ts';
 	import { serializeDocument } from '#lib/core/ir/serialize.ts';
 	import { loadDocument } from '#lib/core/scene/load.ts';
@@ -20,6 +20,8 @@
 	const registry = getAppRegistry();
 	// Reuse geometry diagnostics across studio updates when specs and definitions do not change.
 	const geometryDiagnosticsCache = createGeometryDiagnosticsCache();
+	// Share neutral geometry builds between diagnostics and the render binder.
+	const geometryBuildCache = createGeometryBuildCache();
 
 	let doc = $state.raw<SceneDocument>(createDemoDocument());
 	let fonts = $state.raw<FontProvider | null>(null);
@@ -54,7 +56,7 @@
 	const runtime = $derived.by<SceneRuntime | null>(() => {
 		if (!fonts) return null;
 		try {
-			return createSceneRuntime(doc, { registry, fonts, geometryDiagnosticsCache });
+			return createSceneRuntime(doc, { registry, fonts, geometryDiagnosticsCache, geometryBuildCache });
 		} catch {
 			return null;
 		}
@@ -193,6 +195,7 @@
 					{time}
 					contentLocale={i18n.contentLocale}
 					{registry}
+					{geometryBuildCache}
 					{width}
 					{height}
 					onstats={onStats}

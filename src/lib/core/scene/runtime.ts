@@ -14,12 +14,21 @@ import { LAYOUT_VERSION } from '../text/layout.ts';
 import { resolveLocalizedText } from './normalize.ts';
 import {
 	checkGeometrySpec,
+	createGeometryBuildCache,
 	createGeometryDiagnosticsCache,
+	type GeometryBuildCache,
 	type GeometryDiagnosticsCache
 } from '../geometry/checks.ts';
 import { createGeometryBuildOptions } from './geometryEval.ts';
 
-export { createGeometryDiagnosticsCache, type GeometryDiagnosticsCache };
+export {
+	createGeometryBuildCache,
+	createGeometryDiagnosticsCache,
+	type GeometryBuildCache,
+	type GeometryDiagnosticsCache
+};
+
+
 
 export interface SceneRuntimeOptions {
 	registry?: ModuleRegistry;
@@ -31,6 +40,8 @@ export interface SceneRuntimeOptions {
 	layoutCache?: LayoutCache;
 	/** Optional shared geometry diagnostics cache (reuses specs across runtimes). */
 	geometryDiagnosticsCache?: GeometryDiagnosticsCache;
+	/** Optional shared geometry build cache (reused by the binder too). */
+	geometryBuildCache?: GeometryBuildCache;
 }
 
 export interface ResolvedNodeText {
@@ -105,6 +116,7 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 	const compiled = result.compiled;
 	const cache = opts.layoutCache ?? new LayoutCache();
 	const geometryDiagnosticsCache = opts.geometryDiagnosticsCache ?? createGeometryDiagnosticsCache();
+	const geometryBuildCache = opts.geometryBuildCache ?? createGeometryBuildCache();
 
 	const findNode = (nodeId: string): { props: Record<string, unknown>; space: string } | null => {
 		const search = (nodes: typeof compiled.nodes): { props: Record<string, unknown>; space: string } | null => {
@@ -273,7 +285,7 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 				if (!item.geometry || item.text) continue;
 				const nodePath = nodePaths.get(item.nodeId) ?? `nodes/${item.nodeId}`;
 				const geomPath = `${nodePath}/props/geometry`;
-				for (const issue of checkGeometrySpec(item.geometry, resolver, buildOptions, geomPath, 0, geometryDiagnosticsCache)) {
+				for (const issue of checkGeometrySpec(item.geometry, resolver, buildOptions, geomPath, 0, geometryDiagnosticsCache, geometryBuildCache)) {
 					out.push({
 						...issue,
 						nodeId: item.nodeId,

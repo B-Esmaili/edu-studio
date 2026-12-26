@@ -105,9 +105,34 @@ function pointInPolygon(point: Vec2, polygon: readonly Vec2[]): boolean {
 	return inside;
 }
 
-/** True when an inner contour leaves its outer contour: a vertex is outside or edges cross. */
+const TOUCH_TOLERANCE = 1e-9;
+
+/** True when point p lies on the closed segment a-b, within the touch tolerance. */
+function pointOnSegment(p: Vec2, a: Vec2, b: Vec2): boolean {
+	const dx = b[0] - a[0];
+	const dy = b[1] - a[1];
+	const length = Math.hypot(dx, dy);
+	if (length < EPSILON) return Math.hypot(p[0] - a[0], p[1] - a[1]) <= TOUCH_TOLERANCE;
+	const cross = dx * (p[1] - a[1]) - dy * (p[0] - a[0]);
+	if (Math.abs(cross) / length > TOUCH_TOLERANCE) return false;
+	const dot = (p[0] - a[0]) * dx + (p[1] - a[1]) * dy;
+	return dot >= -TOUCH_TOLERANCE * length && dot <= length * length + TOUCH_TOLERANCE * length;
+}
+
+/** True when point p lies on any edge of a closed contour. */
+function pointOnContour(p: Vec2, contour: readonly Vec2[]): boolean {
+	for (let i = 0; i < contour.length; i++) {
+		if (pointOnSegment(p, contour[i]!, contour[(i + 1) % contour.length]!)) return true;
+	}
+	return false;
+}
+
+/** True when an inner contour leaves or touches its outer contour. */
 function contourEscapes(inner: readonly Vec2[], outer: readonly Vec2[]): boolean {
-	for (const point of inner) if (!pointInPolygon(point, outer)) return true;
+	for (const point of inner) {
+		if (!pointInPolygon(point, outer) || pointOnContour(point, outer)) return true;
+	}
+	for (const point of outer) if (pointOnContour(point, inner)) return true;
 	for (let i = 0; i < inner.length; i++) {
 		const i0 = inner[i]!;
 		const i1 = inner[(i + 1) % inner.length]!;
@@ -118,10 +143,10 @@ function contourEscapes(inner: readonly Vec2[], outer: readonly Vec2[]): boolean
 	return false;
 }
 
-/** True when two closed contours overlap: one contains the other or edges cross. */
+/** True when two closed contours overlap or touch: containment, vertex or edge contact, crossing. */
 function contoursOverlap(a: readonly Vec2[], b: readonly Vec2[]): boolean {
-	for (const point of a) if (pointInPolygon(point, b)) return true;
-	for (const point of b) if (pointInPolygon(point, a)) return true;
+	for (const point of a) if (pointInPolygon(point, b) || pointOnContour(point, b)) return true;
+	for (const point of b) if (pointInPolygon(point, a) || pointOnContour(point, a)) return true;
 	for (let i = 0; i < a.length; i++) {
 		const a0 = a[i]!;
 		const a1 = a[(i + 1) % a.length]!;
