@@ -30,7 +30,7 @@ export interface BudgetReport {
 export const DEFAULT_BUDGET_LIMITS: BudgetLimits = {
 	nodes: 2000,
 	glyphs: 8000,
-	triangles: 200000,
+	triangles: 300000,
 	animations: 200
 };
 
@@ -200,6 +200,15 @@ export function checkBudgets(usage: BudgetUsage, limits: BudgetLimits): Diagnost
 			createDiagnostic('LIMIT_TRIANGLES', {
 				path: 'nodes',
 				params: { count: usage.estTriangles, limit: limits.triangles }
+			})
+		);
+	} else if (usage.estTriangles > limits.triangles / 2) {
+		issues.push(
+			createDiagnostic('LIMIT_TRIANGLES', {
+				severity: 'warning',
+				path: 'nodes',
+				params: { count: usage.estTriangles, limit: limits.triangles },
+				hint: 'The scene is near the triangle budget. Reduce segment counts if possible.'
 			})
 		);
 	}

@@ -60,6 +60,7 @@ The platform is not a catalog of finished demonstrations. It is a **small visual
 | App | Studio demo scene on `/` (Threlte 3D + overlay text, play/scrub, scene tree, diagnostics, save/load JSON, AI panel, EN/FA UI and content language). Temporary `/spike-export` route for EXPORT-001. `/spike` route removed in Phase 1. |
 | Phase 0 spike | Done. Recorded in `docs/spike-0/README.md`. |
 | Phases 1-3 | Done (2026-12-26). Phase 1 and Phase 2 were built on 2026-12-25; the Phase 2 review fixes and P2 gap fixes are committed, and the P3 real-provider live run passed all 3 tests on 2026-12-26 with an OpenAI-compatible provider, model `comp/deepseek-v4-flash` (prompt version 2 adds the patch format to the scene guide). Known limits and open work for later phases are listed under "Phase 1-3 status" in `docs/roadmap/status.md`. |
+| Phase 4 | Done (2026-12-26): curve evaluator, neutral extrusion with `earcut` and bevel, torus and ring primitives, instancing and `core.repeat`, `InstancedMesh`, geometry transform/cache with 64 MB LRU eviction, budgets and geometry diagnostics through the scene runtime, tube/revolve/sweep/loft/parametricSurface/parametric/points builders, `core.mesh` node, neutral 3D text mesh (Three.js extrusion shortcut removed), composed-scene visual golden `composed-t1.2`. |
 | Core engine, IR, i18n, text service, AI, export | Phase 1-3 slice done: IR/expr/validation/patch/compile, text pipeline (bidi + HarfBuzz), geometry primitives, scene runtime, Threlte binder + overlay, studio UI, AI tool loop with mock evals and real preview, export pre-spike. Task evidence: `docs/roadmap/status.md`. |
 
 ### 1.3 Facts from the spike that this plan depends on
@@ -1119,17 +1120,17 @@ All curves are evaluated to a `CurvePolyline`: flattened points plus cumulative 
 |---|---|---|---|---|
 | `core.group` | child nodes | transform inheritance | Build any assembly (coordinate frame, molecule, circuit) from parts. Children keep their own IDs and animation targets. | yes |
 | `transform` (geometry) | geometry, matrix | transformed geometry | Apply affine maps without node overhead | yes |
-| `extrude` | 2D polygon/path, `depth`, `bevel: 0` | prism/solid | Text mesh, gears, arrows from outlines, structural beams, letters | yes (neutral build in Phase 3; adapter temporary) |
-| `revolve` | 2D profile, axis, `angle`, `segments` | surface of revolution | Vases, lenses, solids of revolution for integrals, torus-like shapes | later |
-| `sweep` | profile, path curve, optional twist | swept solid | Pipes, springs with non-circular wire, rails, tubes along curves | later |
-| `loft` | ordered section curves | skin surface | Wings, organic forms, transitions | later |
+| `extrude` | 2D polygon/path, `depth`, `bevel: 0` | prism/solid | Text mesh, gears, arrows from outlines, structural beams, letters | yes (neutral build; bevel chamfer bands) |
+| `revolve` | 2D profile, axis, `angle`, `segments` | surface of revolution | Vases, lenses, solids of revolution for integrals, torus-like shapes | yes (GEOM-007) |
+| `sweep` | profile, path curve, optional twist | swept solid | Pipes, springs with non-circular wire, rails, tubes along curves | yes (GEOM-007) |
+| `loft` | ordered section curves | skin surface | Wings, organic forms, transitions | yes (GEOM-007) |
 | `merge` | list of geometries | single buffer | Reduce draw calls for static groups | yes |
 | `instances` (geometry) | geometry, transform list | instanced geometry | Lattices, grids, repeated arrows, crystal structures | yes |
 | `core.repeat` (node) | child node, count, layout `line \| grid \| circle`, step/spacing, transform expression with `index` | many instance transforms | Tick marks, histograms, bar charts, vector fields, lattice points | yes |
 | `core.instances` (node) | child node, list of transforms (bindable, may come from a simulation or evaluator) | dynamic instances | Particle fields, moving copies | later |
 | `boolean` | union/subtract/intersect of two meshes | mesh | Engineering cutaways | future (not before M9) |
 | `core.connect` | two node anchor points | curve/line between them | Graph edges, bonds, springs between moving bodies; follows targets | later |
-| `parametric` | position function of parameters | surface/curve | Smart surfaces (z = f(x,y)), matrix-warped grids | later |
+| `parametric` | position function of parameters | surface/curve | Smart surfaces (z = f(x,y)), matrix-warped grids | yes (GEOM-007; `parametricSurface` + `parametric`) |
 
 Key idea: a small set of general data operations produces a large vocabulary. Examples:
 
@@ -1304,13 +1305,13 @@ Determinism rules:
 | Cache scope | Per runtime session, shared across revisions when hashes match |
 | Eviction | LRU by bytes; default limit 64 MB of GPU-bound buffers and 8 MB of text layout data |
 | Shared use | Same geometry hash → one `GeometryData`; adapter creates one `BufferGeometry` and one draw resource per hash |
-| Disposal | When a runtime is replaced, resources with refcount 0 are disposed; the adapter tracks refs by hash |
+| Disposal | When a runtime is replaced, resources with refcount 0 are disposed; the adapter tracks refs by hash. The binder keeps refs-0 entries for reuse, evicts them least-recently-used over the byte cap and disposes them on `dispose()` |
 | Budgets | Default: 300k triangles per scene (warning at 150k), 50k vertices per single spec, 64 MB estimated GPU buffers |
 | Lazy build | Geometry is built on first `evaluate` (or when `render_preview` asks for it), not at compile |
 
 ### 8.7 MVP subset
 
-Atomic: `box`, `sphere`, `plane`, `cylinder`, `circle` (sector/arc), `polygon`, `polyline`, `line`, `arrow`, `curve` (polyline, arc, bezier, catmullRom, function). Composition: `merge`, `transform`, `instances`, `core.repeat`. Deferred: `extrude` neutral build (Phase 3), `revolve`, `sweep`, `loft`, `parametricSurface`, `tube`, `boolean`.
+Atomic: `box`, `sphere`, `plane`, `cylinder`, `circle` (sector/arc), `polygon`, `polyline`, `line`, `arrow`, `curve` (polyline, arc, bezier, catmullRom, function). Composition: `merge`, `transform`, `instances`, `core.repeat`, `extrude` (with bevel), `revolve`, `sweep`, `loft`, `parametricSurface`, `parametric`, `tube`, `points`. Deferred: `boolean`.
 
 ---
 
@@ -2743,7 +2744,7 @@ flowchart LR
 | **P1** (done 2026-12-25) | M1 part | Contracts, text core, thin renderer slice | A hand-written `.eduscene.json` with group, sphere, arrow and text renders in Threlte + overlay in English and Persian; shaping/layout unit tests green; boundary test green | Binder + moving spike text code into a reusable service |
 | **P2** (done 2026-12-25; review fixes and P2 gap fixes committed 2026-12-26) | M1 | Scene runtime and persistence | Patch ops work (atomic, revisions); compile/evaluate; save/load round trip; transforms and hierarchy; full text wrap/align; `bun run check` and tests green | Circular references, default handling, cache invalidation |
 | **P3** (done 2026-12-26; real-provider run passed with `comp/deepseek-v4-flash`; re-run with `bun run test:live`, see `docs/development/ai-live-run.md`) | M6 (part) | AI vertical slice v0 + export pre-spike | With a real provider, the app builds a scene (sphere, arrow vector, label, one animation) in EN or FA through tools, previews it, repairs one injected error; mock eval suite green; 2-day WebCodecs+mediabunny spike recorded | Provider tool-calling reliability; preview latency |
-| **P4** | M2 | Geometry composition engine | Curves, extrusion (earcut) rendered, instancing, `core.repeat`, caching/disposal, budgets; text mesh moved to neutral extrusion; golden geometry tests | Neutral extrusion correctness vs Three.js results |
+| **P4** (done 2026-12-26: GEOM-001..007, RENDER-007) | M2 | Geometry composition engine | Curves, extrusion (earcut) rendered, instancing, `core.repeat`, caching/disposal, budgets; text mesh moved to neutral extrusion; golden geometry tests | Neutral extrusion correctness vs Three.js results |
 | **P5** | M3 | Animation engine | Tracks, keys, groups, easing, camera focus, conflicts; `evaluate(t)` deterministic tests pass; timeline scrub UI shows correct frames | Conflict semantics, camera framing bounds |
 | **P6** | M11 (core) | Presentation, math layout, text reveal | Labels, captions, callouts, measurements, legends work EN/FA; MATH-001 decision recorded and applied; equations render in overlay and 3D; reveal keeps Persian joining; Persian golden gallery reviewed | Math backend choice and SVG/path conversion |
 | **P7** | M4, MVP | Math module v0 | Vector projection demo produced by AI in EN and FA: axes, vectors, projection, labels, animations; graphs, tangent, integral, matrix, linear transform examples pass; module examples CI green | Evaluator nodes (graphs, transforms) and parameterizations |
@@ -3055,7 +3056,7 @@ Every task below has a unique ID, a phase, dependencies and a size (S ≤ 0.5 da
 | GEOM-004 | Instancing + `core.repeat` expansion | GEOM-001 | M | P4 |
 | GEOM-005 | Merge/transform, geometry cache, disposal, budgets | GEOM-001 | M | P4 |
 | GEOM-006 | Move 3D text to neutral extrusion, delete adapter shortcut | GEOM-003, TEXT-007 | M | P4 |
-| GEOM-007 | Later: revolve, sweep, loft, tube, parametricSurface | GEOM-002 | L | P4/P12 |
+| GEOM-007 | Revolve, sweep, loft, tube, points, parametricSurface, parametric | GEOM-002 | L | P4 |
 | ANIM-001 | Timeline compile: flatten groups, resolve paths, sort tracks | IR-006 | M | P2 |
 | ANIM-002 | Key evaluation, interpolators (incl. OKLab, slerp), easing library | ANIM-001 | M | P5 |
 | ANIM-003 | Conflict detection + deterministic resolution | ANIM-002 | S | P5 |

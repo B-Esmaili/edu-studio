@@ -822,7 +822,24 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 			walkBindings(ctx, node.material.color, `${path}/material/color`, 'color', undefined, node);
 			walkBindings(ctx, node.material.opacity, `${path}/material/opacity`, 'number', undefined, node);
 		}
-		walkBindings(ctx, node.props, `${path}/props`, undefined, undefined, node);
+		if (node.props && typeof node.props === 'object' && !Array.isArray(node.props)) {
+			for (const [key, child] of Object.entries(node.props)) {
+				// Geometry props are walked by walkGeometry, which knows u/v and function variables.
+				if (key === 'geometry') continue;
+				walkBindings(ctx, child, `${path}/props/${key}`, undefined, undefined, node);
+			}
+		} else {
+			walkBindings(ctx, node.props, `${path}/props`, undefined, undefined, node);
+		}
+		const rawGeometry = (node.props as Record<string, unknown> | undefined)?.geometry;
+		if (
+			rawGeometry &&
+			typeof rawGeometry === 'object' &&
+			!Array.isArray(rawGeometry) &&
+			typeof (rawGeometry as { kind?: unknown }).kind === 'string'
+		) {
+			walkGeometry(ctx, rawGeometry as GeometrySpec, `${path}/props/geometry`);
+		}
 	}
 
 	// --- Animations --------------------------------------------------------

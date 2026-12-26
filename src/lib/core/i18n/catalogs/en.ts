@@ -98,6 +98,7 @@ const en = {
 	'diag.LIMIT_NODES': 'Scene has {count} nodes; the limit is {limit}.',
 	'diag.LIMIT_GLYPHS': 'Scene has {count} glyphs; the limit is {limit}.',
 	'diag.LIMIT_TRIANGLES': 'Scene needs {count} triangles; the limit is {limit}.',
+	'diag.LIMIT_VERTICES': 'Geometry "{id}" has {count} vertices; the limit for one spec is {limit}.',
 	'diag.LIMIT_ANIMATIONS': 'Scene has {count} animations; the limit is {limit}.',
 	'diag.PRES_CONTRAST': 'Text on "{id}" has low contrast against its background.',
 	'diag.CAM_MULTIPLE_ACTIVE':

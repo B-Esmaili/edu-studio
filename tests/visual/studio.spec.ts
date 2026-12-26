@@ -218,4 +218,155 @@ test.describe('studio scene rendering', () => {
 		await expect(preview).toBeVisible();
 		expect(await preview.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
 	});
+
+	test('renders a composed geometry scene (bevel extrude, helix tube, parametric surface, repeat grid, curve draw)', async ({
+		page
+	}) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await waitForStudio(page);
+
+		const scene = {
+			format: 'edu-scene',
+			irVersion: 1,
+			id: '3c2d9b5e-6f4a-4c1e-9b10-1f2e3d4c5b6a',
+			revision: 1,
+			defaultLocale: 'en',
+			meta: { title: { localized: { en: { text: 'Composed geometry' }, fa: { text: 'هندسه ترکیبی' } } } },
+			modules: [{ id: 'core', range: '^1.0.0' }],
+			settings: { width: 1280, height: 720, fps: 30, background: '#0f172a' },
+			parameters: [],
+			definitions: {},
+			simulations: [],
+			timelineGroups: [],
+			interactions: [],
+			assets: [],
+			nodes: [
+				{
+					id: 'camera',
+					type: 'core.camera',
+					props: { position: [0, 1.4, 8.6], target: [0, 0, 0], fov: 40, active: true }
+				},
+				{
+					id: 'gear',
+					type: 'core.mesh',
+					props: {
+						geometry: {
+							kind: 'extrude',
+							of: { kind: 'ring', params: { innerRadius: 0.42, outerRadius: 0.85, segments: 36 } },
+							depth: 0.42,
+							bevel: 0.06
+						}
+					},
+					transform: { position: [-2.25, 0, 0], rotation: [0.35, 0.55, 0] },
+					material: { color: '#60a5fa', unlit: false, roughness: 0.4 }
+				},
+				{
+					id: 'spring',
+					type: 'core.mesh',
+					props: {
+						geometry: {
+							kind: 'tube',
+							params: {
+								curve: { kind: 'helix', radius: 0.55, pitch: 0.5, turns: 3, axis: 'y' },
+								radius: 0.07,
+								radialSegments: 10
+							}
+						}
+					},
+					transform: { position: [-0.35, -0.85, 0.1], rotation: [0, 0, 0.3] },
+					material: { color: '#f87171', unlit: false, roughness: 0.45 }
+				},
+				{
+					id: 'wave',
+					type: 'core.mesh',
+					props: {
+						geometry: {
+							kind: 'parametricSurface',
+							params: {
+								position: { $expr: 'vec(u, 0.24 * sin(u * 5), v)' },
+								uRange: [-1, 1],
+								vRange: [-0.9, 0.9],
+								segments: [28, 10]
+							}
+						}
+					},
+					transform: { position: [0.75, -0.35, 0.35], rotation: [0.35, 0.2, 0] },
+					material: { color: '#34d399', unlit: false, roughness: 0.5 }
+				},
+				{
+					id: 'loop',
+					type: 'core.mesh',
+					props: {
+						geometry: {
+							kind: 'curve',
+							params: {
+								curve: {
+									kind: 'arc',
+									center: [0, 0, 0],
+									radius: 0.85,
+									startAngle: 0,
+									endAngle: Math.PI * 1.5
+								},
+								as: 'line'
+							}
+						}
+					},
+					transform: { position: [1.9, 1.05, -0.6], rotation: [0.2, -0.4, 0] },
+					material: { color: '#fbbf24', line: { width: 4 } }
+				},
+				{
+					id: 'row',
+					type: 'core.repeat',
+					props: {
+						geometry: { kind: 'box', params: { size: [0.3, 0.3, 0.3] } },
+						count: 6,
+						layout: 'grid',
+						columns: 3,
+						step: [0.48, 0, 0.48],
+						transform: { position: [0, 0, 0], rotation: [0, 0.5, 0] }
+					},
+					transform: { position: [1.75, -0.9, -0.55], rotation: [0.25, 0.35, 0] },
+					material: { color: '#c084fc', unlit: false, roughness: 0.4 }
+				}
+			],
+			animations: [
+				{
+					id: 'loop-draw',
+					target: 'loop',
+					kind: 'draw',
+					start: 0,
+					duration: 1,
+					ease: { name: 'easeInOutCubic' }
+				}
+			]
+		};
+
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'composed.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(scene), 'utf8')
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return keys.includes('gear') && keys.includes('row') && !keys.includes('ball');
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+		const state = await getState(page, 1.2);
+		expect(state.items.map((item) => item.key).sort()).toEqual(['gear', 'loop', 'row', 'spring', 'wave']);
+		expect(state.items.every((item) => item.visible)).toBe(true);
+
+		const png = await captureScene(page, 1.2);
+		const image = await decodePng(page, png);
+		expect(contentRatio(image)).toBeGreaterThan(0.02);
+		const golden = await compareGolden(page, 'composed-t1.2', png);
+		expect(golden.ok, JSON.stringify(golden)).toBe(true);
+		expect(errors).toEqual([]);
+	});
 });

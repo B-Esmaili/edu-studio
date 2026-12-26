@@ -12,6 +12,10 @@ export interface EvalEnv {
 	time?: number;
 	duration?: number;
 	value?: number;
+	/** Repeat index for `core.repeat` transforms (GEOM-004). */
+	index?: number;
+	/** Extra number variables for parametric expressions (u, v) and other helpers. */
+	vars?: Readonly<Record<string, number>>;
 	/** Read-only owner node inside expanded derived nodes (EXPR-003). */
 	self?: unknown;
 	/** Cross-node lookup table: { [nodeId]: { props: ..., ... } }. */
@@ -65,6 +69,8 @@ function evalNode(node: AstNode, env: EvalEnv): unknown {
 					return env.duration ?? 0;
 				case 'value':
 					return env.value ?? 0;
+				case 'index':
+					return env.index ?? 0;
 				case 'self':
 					return env.self;
 				case 'node':
@@ -72,6 +78,7 @@ function evalNode(node: AstNode, env: EvalEnv): unknown {
 				case 'sim':
 					return env.sim ?? {};
 				default:
+					if (env.vars && name in env.vars) return env.vars[name];
 					return Number.NaN;
 			}
 		}

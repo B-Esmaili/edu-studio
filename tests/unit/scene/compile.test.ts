@@ -277,7 +277,7 @@ describe('compileScene - fixture and normalization', () => {
 		expect(compiled.budget.limits).toEqual({
 			nodes: 2000,
 			glyphs: 8000,
-			triangles: 200000,
+			triangles: 300000,
 			animations: 200
 		});
 		expect(compiled.budget.usage).toEqual({
@@ -767,7 +767,7 @@ describe('compileScene - resources and budgets', () => {
 		expect(result.compiled!.budget.limits).toEqual({
 			nodes: 2000,
 			glyphs: 100,
-			triangles: 200000,
+			triangles: 300000,
 			animations: 200
 		});
 	});

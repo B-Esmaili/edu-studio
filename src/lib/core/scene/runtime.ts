@@ -12,6 +12,8 @@ import { layoutText } from '../text/layout.ts';
 import { LayoutCache, layoutKey, layoutTextCached } from '../text/cache.ts';
 import { LAYOUT_VERSION } from '../text/layout.ts';
 import { resolveLocalizedText } from './normalize.ts';
+import { checkGeometrySpec } from '../geometry/checks.ts';
+import { createGeometryBuildOptions } from './geometryEval.ts';
 
 export interface SceneRuntimeOptions {
 	registry?: ModuleRegistry;
@@ -55,6 +57,15 @@ export interface SceneRuntime {
 	 * TEXT_GLYPH_MISSING and TEXT_OVERFLOW. Empty when no fonts are set.
 	 */
 	textDiagnostics(
+		time?: number,
+		params?: Record<string, unknown>,
+		options?: RuntimeEvaluateOptions
+	): Diagnostic[];
+	/**
+	 * Geometry diagnostics for the evaluated frame: degenerate specs, bad normals
+	 * or curves, self-intersections and the per-spec vertex limit.
+	 */
+	geometryDiagnostics(
 		time?: number,
 		params?: Record<string, unknown>,
 		options?: RuntimeEvaluateOptions
@@ -230,6 +241,35 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 							params: { path: textPath, width: Number(layout.maxLineWidth.toFixed(2)) }
 						})
 					);
+				}
+			}
+			return out;
+		},
+
+		geometryDiagnostics(
+			time = 0,
+			params?: Record<string, unknown>,
+			options?: RuntimeEvaluateOptions
+		): Diagnostic[] {
+			const contentLocale = options?.contentLocale ?? opts.contentLocale;
+			const frame = evaluateFrame(compiled, time, {
+				...(params ? { params } : {}),
+				...(opts.registry ? { registry: opts.registry } : {}),
+				...(contentLocale ? { contentLocale } : {})
+			});
+			const buildOptions = createGeometryBuildOptions(opts.registry);
+			const resolver = (key: string) => compiled.definitions[key];
+			const out: Diagnostic[] = [];
+			for (const item of frame.items) {
+				if (!item.geometry || item.text) continue;
+				const nodePath = nodePaths.get(item.nodeId) ?? `nodes/${item.nodeId}`;
+				const geomPath = `${nodePath}/props/geometry`;
+				for (const issue of checkGeometrySpec(item.geometry, resolver, buildOptions, geomPath)) {
+					out.push({
+						...issue,
+						nodeId: item.nodeId,
+						params: { ...(issue.params ?? {}), id: item.nodeId }
+					});
 				}
 			}
 			return out;

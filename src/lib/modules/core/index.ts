@@ -6,8 +6,10 @@ import { z } from '../../core/ir/z.ts';
 import {
 	BindableColorSchema,
 	BindableNumberSchema,
+	BindableScaleSchema,
 	BindableVec3Schema,
 	ColorSchema,
+	GeometrySpecSchema,
 	LocalizedTextSchema,
 	Vec3Schema
 } from '../../core/ir/schema.ts';
@@ -102,6 +104,26 @@ const circleSchema = z.strictObject({
 	startAngle: BindableNumberSchema.optional(),
 	endAngle: BindableNumberSchema.optional(),
 	filled: z.boolean().optional()
+});
+
+const repeatTransformSchema = z.strictObject({
+	position: BindableVec3Schema.optional(),
+	rotation: BindableVec3Schema.optional(),
+	scale: BindableScaleSchema.optional()
+});
+
+const meshSchema = z.strictObject({
+	geometry: GeometrySpecSchema
+});
+
+const repeatSchema = z.strictObject({
+	geometry: GeometrySpecSchema,
+	count: BindableNumberSchema.optional(),
+	layout: z.enum(['line', 'grid', 'circle']).optional(),
+	step: BindableVec3Schema.optional(),
+	columns: BindableNumberSchema.optional(),
+	radius: BindableNumberSchema.optional(),
+	transform: repeatTransformSchema.optional()
 });
 
 export function coreModule() {
@@ -208,6 +230,24 @@ export function coreModule() {
 				tags: ['circle', 'arc', 'shape'],
 				animatable: ['props.radius', 'props.endAngle'],
 				schema: circleSchema
+			},
+			{
+				id: 'core.mesh',
+				title: 'Mesh',
+				titleFa: 'مش',
+				summary: 'Any GeometrySpec: primitives, extrude, revolve, sweep, loft, tube, parametric surface or points.',
+				tags: ['mesh', 'geometry', 'extrude', 'surface'],
+				mvp: true,
+				schema: meshSchema
+			},
+			{
+				id: 'core.repeat',
+				title: 'Repeat',
+				titleFa: 'تکرار',
+				summary: 'One geometry repeated as instances on a line, grid or circle. Transform expressions can use index.',
+				tags: ['repeat', 'instances', 'grid'],
+				mvp: true,
+				schema: repeatSchema
 			}
 		],
 		expressions: [],
@@ -233,7 +273,10 @@ export function coreModule() {
 			'primitive.arrow':
 				'# primitive.arrow\nProps: from, to, shaftRadius, headRadius, headLength, flat. Animatable: props.from, props.to.',
 			'primitive.line': '# primitive.line\nProps: from, to. Animatable: props.from, props.to.',
-			'primitive.circle': '# primitive.circle\nProps: radius, startAngle, endAngle, filled.'
+			'primitive.circle': '# primitive.circle\nProps: radius, startAngle, endAngle, filled.',
+			'core.mesh': '# core.mesh\nProps: geometry (GeometrySpec: primitive, curve, curve with as tube, tube, extrude with optional bevel, revolve, sweep, loft, merge, transform, instances, parametricSurface, parametric, points).',
+			'core.repeat':
+				'# core.repeat\nProps: geometry, count (default 4), layout (line | grid | circle), step, columns (grid), radius (circle), transform { position, rotation, scale } with optional index in expressions.'
 		}
 	});
 }

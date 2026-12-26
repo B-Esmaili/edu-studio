@@ -62,7 +62,10 @@
 	const textIssues = $derived.by(() =>
 		runtime ? runtime.textDiagnostics(0, undefined, { contentLocale: i18n.contentLocale }) : []
 	);
-	const issues = $derived([...compiled.issues, ...textIssues]);
+	const geometryIssues = $derived.by(() =>
+		runtime ? runtime.geometryDiagnostics(0, undefined, { contentLocale: i18n.contentLocale }) : []
+	);
+	const issues = $derived([...compiled.issues, ...textIssues, ...geometryIssues]);
 	const duration = $derived(runtime?.duration ?? 0);
 
 	// Wall-clock playback maps time to scene time; paused/seeked renders one frame.

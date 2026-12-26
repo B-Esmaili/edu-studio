@@ -99,6 +99,7 @@ const fa = {
 	'diag.LIMIT_NODES': 'صحنه {count} گره دارد؛ حد {limit} است.',
 	'diag.LIMIT_GLYPHS': 'صحنه {count} گلیف دارد؛ حد {limit} است.',
 	'diag.LIMIT_TRIANGLES': 'صحنه {count} مثلث لازم دارد؛ حد {limit} است.',
+	'diag.LIMIT_VERTICES': 'هندسهٔ «{id}» {count} رأس دارد؛ حد یک مشخصه {limit} است.',
 	'diag.LIMIT_ANIMATIONS': 'صحنه {count} انیمیشن دارد؛ حد {limit} است.',
 	'diag.PRES_CONTRAST': 'متن روی «{id}» در برابر پس‌زمینه کنتراست کمی دارد.',
 	'diag.CAM_MULTIPLE_ACTIVE':

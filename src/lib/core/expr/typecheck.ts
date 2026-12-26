@@ -49,7 +49,7 @@ export function parameterExprType(parameter: Pick<ParameterDef, 'type'>): ExprTy
 	return 'unknown';
 }
 
-const GLOBAL_NUMBER_IDENTIFIERS = new Set(['time', 'duration', 'value']);
+const GLOBAL_NUMBER_IDENTIFIERS = new Set(['time', 'duration', 'value', 'index']);
 const DYNAMIC_ROOTS = new Set(['parameter', 'node', 'self', 'sim']);
 
 /** Name of a called function: "sin" or "math.cross". */

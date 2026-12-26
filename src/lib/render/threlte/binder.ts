@@ -1,7 +1,8 @@
-// Imperative Three.js binder (RENDER-001/RENDER-002, docs sections 17.2-17.3).
-// Diffs FrameState items by stable key against a Three.js scene: creates,
-// updates, hides and disposes objects. It never reads the scene document and
-// never computes transforms, animation or text layout.
+// Imperative Three.js binder (RENDER-001/RENDER-002/RENDER-007, docs sections
+// 17.2-17.3 and 8.6). Diffs FrameState items by stable key against a Three.js
+// scene: creates, updates, hides and disposes objects. Geometry is cached by
+// hash with refcounts, so repeated patches do not grow GPU resources. It never
+// reads the scene document and never computes transforms, animation or text layout.
 
 import * as THREE from 'three';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -16,12 +17,15 @@ import {
 import type { GeometrySpec } from '../../core/ir/types.ts';
 import type { FrameState, RenderItem } from '../../core/scene/frame.ts';
 import type { FontProvider } from '../../core/text/types.ts';
+import type { ModuleRegistry } from '../../core/module/sdk.ts';
+import { createGeometryBuildOptions } from '../../core/scene/geometryEval.ts';
+import type { BuildGeometryOptions } from '../../core/geometry/primitives.ts';
 import { LayoutCache } from '../../core/text/cache.ts';
 import { OverlayRenderer, type OverlaySize, type OverlayStats } from '../overlay/overlayRenderer.ts';
 import { buildTextMeshGeometry, toThreeGeometry } from './geometryBridge.ts';
 import { createMeshMaterial, updateMeshMaterial } from './materials.ts';
 
-type EntryKind = 'mesh' | 'line' | 'line2' | 'text';
+type EntryKind = 'mesh' | 'line' | 'line2' | 'text' | 'instanced';
 
 interface Entry {
 	kind: EntryKind;
@@ -31,6 +35,27 @@ interface Entry {
 	geometryKey: string;
 	segments?: number;
 	vertexCount?: number;
+	/** Local matrices for InstancedMesh (column-major, 16 per instance). */
+	matrices?: Float32Array;
+	instanceCount?: number;
+}
+
+interface CachedGeometry {
+	geometry: THREE.BufferGeometry;
+	refs: number;
+	bytes: number;
+	lastUsed: number;
+}
+
+/** Default geometry cache cap: 64 MB of GPU-bound buffers (docs section 8.6). */
+export const DEFAULT_GEOMETRY_CACHE_BYTES = 64 * 1024 * 1024;
+
+function geometryBytes(geometry: THREE.BufferGeometry): number {
+	let bytes = geometry.index?.array?.byteLength ?? 0;
+	for (const attribute of Object.values(geometry.attributes)) {
+		bytes += attribute?.array?.byteLength ?? 0;
+	}
+	return bytes;
 }
 
 export interface SceneBinderOptions {
@@ -38,6 +63,10 @@ export interface SceneBinderOptions {
 	layoutCache?: LayoutCache;
 	/** Geometry definitions for `ref` specs. */
 	definitions?: Record<string, GeometrySpec>;
+	/** Module registry for geometry expression functions. */
+	registry?: ModuleRegistry;
+	/** Geometry cache byte limit (LRU, default 64 MB). */
+	maxGeometryCacheBytes?: number;
 }
 
 export interface ApplyOptions {
@@ -54,7 +83,12 @@ export class SceneBinder {
 	readonly overlay: OverlayRenderer;
 	private readonly entries = new Map<string, Entry>();
 	private readonly lightGroup = new THREE.Group();
-	private readonly definitions: Record<string, GeometrySpec> | undefined;
+	private definitions: Record<string, GeometrySpec> | undefined;
+	private readonly buildOptions: BuildGeometryOptions;
+	private readonly geometryCache = new Map<string, CachedGeometry>();
+	private readonly maxGeometryCacheBytes: number;
+	private cacheBytes = 0;
+	private cacheTick = 0;
 	private resolution = new THREE.Vector2(1280, 720);
 
 	constructor(scene: THREE.Scene, options: SceneBinderOptions) {
@@ -62,6 +96,11 @@ export class SceneBinder {
 		this.fonts = options.fonts;
 		this.overlay = new OverlayRenderer(options.fonts, options.layoutCache ?? new LayoutCache());
 		this.definitions = options.definitions;
+		this.buildOptions = createGeometryBuildOptions(options.registry);
+		this.maxGeometryCacheBytes = Math.max(
+			1,
+			options.maxGeometryCacheBytes ?? DEFAULT_GEOMETRY_CACHE_BYTES
+		);
 		this.lightGroup.name = 'edu-lights';
 		scene.add(this.lightGroup);
 	}
@@ -70,8 +109,59 @@ export class SceneBinder {
 		return this.entries.size;
 	}
 
+	/** Number of cached geometries (shared buffers held by entries). */
+	get geometryCacheSize(): number {
+		return this.geometryCache.size;
+	}
+
+	/** Replace the geometry definitions used for `ref` specs. */
+	setDefinitions(definitions: Record<string, GeometrySpec> | undefined): void {
+		this.definitions = definitions;
+	}
+
 	has(key: string): boolean {
 		return this.entries.has(key);
+	}
+
+	private acquireGeometry(key: string, create: () => THREE.BufferGeometry): THREE.BufferGeometry {
+		const cached = this.geometryCache.get(key);
+		if (cached) {
+			cached.refs++;
+			cached.lastUsed = ++this.cacheTick;
+			return cached.geometry;
+		}
+		const geometry = create();
+		const bytes = geometryBytes(geometry);
+		this.geometryCache.set(key, { geometry, refs: 1, bytes, lastUsed: ++this.cacheTick });
+		this.cacheBytes += bytes;
+		this.evictGeometryCache();
+		return geometry;
+	}
+
+	/** Evict least-recently-used entries with refcount 0 until under the byte cap. */
+	private evictGeometryCache(): void {
+		while (this.cacheBytes > this.maxGeometryCacheBytes) {
+			let victimKey: string | null = null;
+			let victim: CachedGeometry | null = null;
+			for (const [key, entry] of this.geometryCache) {
+				if (entry.refs > 0) continue;
+				if (!victim || entry.lastUsed < victim.lastUsed) {
+					victimKey = key;
+					victim = entry;
+				}
+			}
+			if (!victimKey || !victim) break;
+			victim.geometry.dispose();
+			this.cacheBytes -= victim.bytes;
+			this.geometryCache.delete(victimKey);
+		}
+	}
+
+	private releaseGeometry(key: string): void {
+		const cached = this.geometryCache.get(key);
+		if (!cached) return;
+		cached.refs = Math.max(0, cached.refs - 1);
+		cached.lastUsed = ++this.cacheTick;
 	}
 
 	/** Apply one FrameState: sync lights, create/update/remove items. */
@@ -118,7 +208,7 @@ export class SceneBinder {
 		let desiredKind: EntryKind | null = null;
 		let geometryKey = '';
 		let built: BuiltGeometry | null = null;
-		let textGeometry: THREE.BufferGeometry | null = null;
+		let matrices: Float32Array | undefined;
 
 		if (item.text !== undefined) {
 			desiredKind = 'text';
@@ -127,15 +217,23 @@ export class SceneBinder {
 			const resolver: GeometryResolver | undefined = this.definitions
 				? (key: string) => this.definitions?.[key]
 				: undefined;
-			built = buildGeometrySpec(item.geometry, resolver);
+			built = buildGeometrySpec(item.geometry, resolver, 0, this.buildOptions);
 			if (!built) return;
+			const specMatrices = built.kind === 'instanced' ? built.matrices : item.instances;
 			const lineWidth = item.material.line?.width ?? 1;
-			if (built.kind === 'line') {
+			if (specMatrices !== undefined) {
+				desiredKind = 'instanced';
+				const count = Math.floor(specMatrices.length / 16);
+				if (count <= 0) return;
+				matrices = specMatrices;
+				geometryKey = `${geometryHash(item.geometry)}:instanced:${count}`;
+			} else if (built.kind === 'line') {
 				desiredKind = lineWidth > 1 ? 'line2' : 'line';
+				geometryKey = `${geometryHash(item.geometry)}:false:${desiredKind}`;
 			} else {
 				desiredKind = 'mesh';
+				geometryKey = `${geometryHash(item.geometry)}:${built.kind}:${desiredKind}`;
 			}
-			geometryKey = `${geometryHash(item.geometry)}:${built.kind}:${desiredKind}`;
 		}
 		if (desiredKind === null) return;
 
@@ -149,22 +247,43 @@ export class SceneBinder {
 		if (!entry) {
 			if (desiredKind === 'text' && item.text) {
 				const layout = this.overlay.layoutFor(item.text);
-				textGeometry = buildTextMeshGeometry(this.fonts, layout, {
-					size: item.text.typography.size
-				});
+				const textSize = item.text.typography.size;
+				const geometry = this.acquireGeometry(geometryKey, () =>
+					buildTextMeshGeometry(this.fonts, layout, { size: textSize })
+				);
 				const material = createMeshMaterial({ ...item.material, unlit: true }, item.opacity);
-				const mesh = new THREE.Mesh(textGeometry, material);
-				entry = { kind: 'text', object: mesh, geometry: textGeometry, material, geometryKey };
+				const mesh = new THREE.Mesh(geometry, material);
+				entry = { kind: 'text', object: mesh, geometry, material, geometryKey };
 			} else if (built) {
-				if (desiredKind === 'mesh') {
-					const geometry = toThreeGeometry(built);
+				if (desiredKind === 'instanced' && matrices) {
+					const geometry = this.acquireGeometry(geometryKey, () => toThreeGeometry(built));
+					const material = createMeshMaterial(item.material, item.opacity);
+					const count = Math.floor(matrices.length / 16);
+					const mesh = new THREE.InstancedMesh(geometry, material, count);
+					mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+					mesh.frustumCulled = false;
+					entry = {
+						kind: 'instanced',
+						object: mesh,
+						geometry,
+						material,
+						geometryKey,
+						matrices,
+						instanceCount: count
+					};
+				} else if (desiredKind === 'mesh') {
+					const geometry = this.acquireGeometry(geometryKey, () => toThreeGeometry(built));
 					const material = createMeshMaterial(item.material, item.opacity);
 					const mesh = new THREE.Mesh(geometry, material);
 					entry = { kind: 'mesh', object: mesh, geometry, material, geometryKey };
 				} else if (desiredKind === 'line2' && built.kind === 'line') {
 					const points = built.data.points;
-					const lineGeometry = new LineGeometry();
-					lineGeometry.setPositions(Array.from(points));
+					const vertexCount = points.length / 3;
+					const geometry = this.acquireGeometry(geometryKey, () => {
+						const lineGeometry = new LineGeometry();
+						lineGeometry.setPositions(Array.from(points));
+						return lineGeometry;
+					});
 					const lineMaterial = new LineMaterial({
 						color: new THREE.Color(item.material.color),
 						linewidth: item.material.line?.width ?? 2,
@@ -173,20 +292,20 @@ export class SceneBinder {
 						opacity: item.opacity,
 						depthTest: item.material.depthTest
 					});
-					const line = new Line2(lineGeometry, lineMaterial);
+					const line = new Line2(geometry as LineGeometry, lineMaterial);
 					line.computeLineDistances();
-					const segmentCount = Math.max(0, Math.floor(points.length / 3) - 1);
+					const segmentCount = Math.max(0, Math.floor(vertexCount) - 1);
 					entry = {
 						kind: 'line2',
 						object: line,
-						geometry: lineGeometry,
+						geometry,
 						material: lineMaterial,
 						geometryKey,
 						segments: segmentCount,
-						vertexCount: points.length / 3
+						vertexCount
 					};
 				} else {
-					const geometry = toThreeGeometry(built);
+					const geometry = this.acquireGeometry(geometryKey, () => toThreeGeometry(built));
 					const lineSpec = item.material.line;
 					const material = lineSpec?.dashed
 						? new THREE.LineDashedMaterial({
@@ -221,6 +340,7 @@ export class SceneBinder {
 			this.entries.set(item.key, entry);
 		}
 
+		if (entry.kind === 'instanced' && matrices) entry.matrices = matrices;
 		this.updateEntry(entry, item);
 	}
 
@@ -231,10 +351,23 @@ export class SceneBinder {
 		object.visible = item.visible && item.opacity > 0;
 		object.renderOrder = item.order;
 
-		if (entry.kind === 'mesh' || entry.kind === 'text') {
+		if (entry.kind === 'mesh' || entry.kind === 'text' || entry.kind === 'instanced') {
 			updateMeshMaterial(entry.material as THREE.MeshBasicMaterial | THREE.MeshStandardMaterial, item.material, item.opacity);
 			if (item.highlight !== undefined && item.highlight > 0) {
 				(entry.material as THREE.MeshBasicMaterial).color.lerp(WHITE, Math.min(1, item.highlight) * 0.4);
+			}
+			if (entry.kind === 'instanced') {
+				const mesh = object as THREE.InstancedMesh;
+				const matrices = entry.matrices;
+				if (matrices) {
+					const count = Math.min(entry.instanceCount ?? mesh.count, Math.floor(matrices.length / 16));
+					const scratch = new THREE.Matrix4();
+					for (let i = 0; i < count; i++) {
+						scratch.fromArray(matrices, i * 16);
+						mesh.setMatrixAt(i, scratch);
+					}
+					mesh.instanceMatrix.needsUpdate = true;
+				}
 			}
 		} else {
 			const lineMaterial = entry.material as THREE.LineBasicMaterial | THREE.LineDashedMaterial | LineMaterial;
@@ -270,7 +403,7 @@ export class SceneBinder {
 
 	private removeEntry(entry: Entry): void {
 		this.scene.remove(entry.object);
-		entry.geometry.dispose();
+		this.releaseGeometry(entry.geometryKey);
 		entry.material.dispose();
 	}
 
@@ -286,6 +419,9 @@ export class SceneBinder {
 	dispose(): void {
 		for (const entry of this.entries.values()) this.removeEntry(entry);
 		this.entries.clear();
+		for (const cached of this.geometryCache.values()) cached.geometry.dispose();
+		this.geometryCache.clear();
+		this.cacheBytes = 0;
 		for (const child of [...this.lightGroup.children]) this.lightGroup.remove(child);
 		this.scene.remove(this.lightGroup);
 	}

@@ -73,7 +73,16 @@ describe('neutral primitive builders', () => {
 		);
 		expect(spec?.kind).toBe('mesh');
 		if (spec?.kind === 'mesh') expect(spec.data.bounds.max[0]).toBeCloseTo(2, 1);
-		expect(buildGeometrySpec({ kind: 'torus' } as never)).toBeNull();
+		// Unknown spec kinds still return null; torus is built since Phase 4 (GEOM-001).
+		expect(buildGeometrySpec({ kind: 'torus' })).not.toBeNull();
+		expect(
+			buildGeometrySpec({
+				kind: 'parametric',
+				position: { $expr: 'vec(0,0,0)' },
+				u: [0, 1],
+				segments: [2, 2]
+			})
+		).toBeNull();
 	});
 
 	it('hashes geometry specs deterministically', () => {

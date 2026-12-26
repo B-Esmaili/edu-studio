@@ -111,6 +111,8 @@ export interface CompiledScene {
 	simulations: CompiledSimulation[];
 	expressions: Record<string, CompiledExpressionBinding>;
 	resources: CompileResources;
+	/** Normalized geometry definitions, keyed by scene id. */
+	definitions: Record<string, GeometrySpec>;
 	stats: ValidationStats;
 	budget: BudgetReport;
 }
@@ -253,6 +255,10 @@ function compileExpressions(
 		}
 		if (record.$sim !== undefined) return;
 		for (const [key, child] of Object.entries(record)) {
+			// Geometry specs use their own evaluators (u/v, function curves) and
+			// are checked by validate.walkGeometry, not compiled as prop bindings.
+			if (key === 'geometry' && path.endsWith('/props')) continue;
+			if (key === 'geometries' && path === 'definitions') continue;
 			walk(child, path ? `${path}/${key}` : key, depth + 1);
 		}
 	};
@@ -585,6 +591,7 @@ export function compileScene(input: unknown, env: CompileEnv = {}): CompileResul
 		parameters: doc.parameters,
 		simulations,
 		expressions,
+		definitions: doc.definitions.geometries ?? {},
 		resources: {
 			geometrySpecs: [...resources.geometrySpecs].sort(),
 			fonts: [...resources.fonts].sort(),

@@ -54,7 +54,8 @@ export function createScenePreviewRenderer(options: PreviewRendererOptions): Sce
 	const layoutCache = new LayoutCache();
 	const binder = new SceneBinder(scene, {
 		fonts: options.fonts,
-		layoutCache
+		layoutCache,
+		...(options.registry ? { registry: options.registry } : {})
 	});
 	const overlayCanvas = document.createElement('canvas');
 	const overlayCtx = overlayCanvas.getContext('2d');
@@ -78,6 +79,7 @@ export function createScenePreviewRenderer(options: PreviewRendererOptions): Sce
 			renderer.setPixelRatio(dpr);
 			renderer.setSize(width, height, false);
 			scene.background = new THREE.Color(state.background);
+			binder.setDefinitions(request.compiled.definitions);
 			binder.apply(state, { width: width * dpr, height: height * dpr });
 			applyCamera(camera, state, width / height);
 			renderer.render(scene, camera);

@@ -5,6 +5,7 @@
 import { compileExpression, evaluateExpression, type EvalEnv } from '../expr/index.ts';
 import { evaluateTrack } from '../animation/tracks.ts';
 import { eulerToQuaternion, type Quaternion } from '../animation/interpolate.ts';
+import { composeMatrix, multiplyMatrix4 } from '../geometry/compose/transform.ts';
 import { resolveLocalizedText, type NormalizedNode } from './normalize.ts';
 import type { CompiledScene } from './compile.ts';
 import type { GeometrySpec, ParameterDef, Space, TextDirection } from '../ir/types.ts';
@@ -290,6 +291,11 @@ function resolveBindings(
 	let changed = false;
 	const out: Record<string, unknown> = {};
 	for (const [key, child] of Object.entries(record)) {
+		// Geometry specs keep their own expressions (u/v, curve x) for the geometry evaluators.
+		if (key === 'geometry' && isRecord(child) && typeof child.kind === 'string') {
+			out[key] = child;
+			continue;
+		}
 		const resolved = resolveBindings(child, env, functionLookup, depth + 1);
 		if (resolved !== child) changed = true;
 		out[key] = resolved;
@@ -565,6 +571,14 @@ export function evaluateFrame(
 		values.set(node.id, base);
 		snapshots[node.id] = cloneJson(base);
 	}
+	// `core.repeat` transforms may use `index`, so keep their raw bindings and
+	// resolve them per instance instead of in the general binding pass.
+	const repeatTransforms = new Map<string, unknown>();
+	for (const { node } of [...authored, ...derivedEntries]) {
+		if (node.type !== 'core.repeat') continue;
+		const props = values.get(node.id)?.props;
+		if (props && props.transform !== undefined) repeatTransforms.set(node.id, cloneJson(props.transform));
+	}
 
 	const baseEnv: EvalEnv = {
 		params,
@@ -745,12 +759,65 @@ export function evaluateFrame(
 			return;
 		}
 
+		// `core.repeat`: one render item with an instance matrix list computed from the index.
+		if (type === 'core.repeat') {
+			const props = nodeValues.props;
+			if (!isRecord(props.geometry)) return;
+			const geometry = props.geometry as GeometrySpec;
+			const count = Math.max(0, Math.min(10000, Math.floor(asNumber(props.count, 4))));
+			if (count === 0) return;
+			const layout = props.layout === 'grid' || props.layout === 'circle' ? props.layout : 'line';
+			const step = asVec3(props.step, layout === 'grid' ? [1, 0, 1] : [1, 0, 0]);
+			const columns = Math.max(1, Math.floor(asNumber(props.columns, Math.ceil(Math.sqrt(count)))));
+			const radius = Math.max(0, asNumber(props.radius, 1));
+			const rawTransform = repeatTransforms.get(nodeId);
+			const matrices = new Float32Array(count * 16);
+			for (let index = 0; index < count; index++) {
+				let placementPosition: Vec3;
+				if (layout === 'grid') {
+					const col = index % columns;
+					const row = Math.floor(index / columns);
+					placementPosition = [col * step[0], 0, row * step[2]];
+				} else if (layout === 'circle') {
+					const angle = (index / count) * Math.PI * 2;
+					placementPosition = [Math.cos(angle) * radius, 0, Math.sin(angle) * radius];
+				} else {
+					placementPosition = [index * step[0], index * step[1], index * step[2]];
+				}
+				let local = composeMatrix();
+				if (rawTransform !== undefined) {
+					const env: EvalEnv = {
+						...baseEnv,
+						self: nodeValues as unknown as Record<string, unknown>,
+						index
+					};
+					const resolved = resolveBindings(rawTransform, env, functionLookup);
+					const record = isRecord(resolved) ? resolved : {};
+					local = composeMatrix({
+						position: asVec3(record.position, [0, 0, 0]),
+						rotation: asVec3(record.rotation, [0, 0, 0]),
+						scale: asScaleVec(record.scale)
+					});
+				}
+				matrices.set(
+					multiplyMatrix4(composeMatrix({ position: placementPosition }), local),
+					index * 16
+				);
+			}
+			instances += count;
+			items.push({ ...base, geometry, instances: matrices });
+			return;
+		}
+
 		// Primitive node types.
 		let geometry: GeometrySpec | null = geometryForPrimitive(type, nodeValues.props);
 		if (geometry === null && isRecord(nodeValues.props.geometry)) {
 			geometry = nodeValues.props.geometry as GeometrySpec;
 		}
 		if (geometry !== null) {
+			if (geometry.kind === 'instances') {
+				instances += Math.max(0, geometry.transforms.length);
+			}
 			const line = isLineGeometry(geometry);
 			const resolvedMaterial: ResolvedMaterial = {
 				...material,

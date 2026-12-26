@@ -1,8 +1,26 @@
-// Neutral geometry primitives (Phase 1 adapter path, docs sections 7.2 and 8.1).
-// Builders return renderer-neutral buffers. The full composition engine is
-// Phase 4 (GEOM-001..007).
+// Neutral geometry primitives (GEOM-001, docs sections 7.2 and 8.1).
+// Builders return renderer-neutral buffers. Curves live in curves.ts and
+// neutral extrusion in compose/extrude.ts (GEOM-002, GEOM-003).
 
 import type { GeometrySpec, PrimitiveGeometry } from '../ir/types.ts';
+import { evaluateCurve, type CurveOptions, type Vec2 } from './curves.ts';
+import { circleProfile, extrudeProfiles, type ExtrudeProfile } from './compose/extrude.ts';
+import {
+	buildParametricSurface,
+	buildPoints,
+	buildTube,
+	loftLoops,
+	revolveContour,
+	sweepContour,
+	type MeshBuffers,
+	type ParametricEvaluator
+} from './compose/ops.ts';
+import {
+	bakeLineMatrix,
+	bakeMeshMatrix,
+	composeMatrix,
+	type TrsInput
+} from './compose/transform.ts';
 
 export type Vec3 = [number, number, number];
 
@@ -21,7 +39,8 @@ export interface LineData {
 
 export type BuiltGeometry =
 	| { kind: 'mesh'; data: GeometryData }
-	| { kind: 'line'; data: LineData };
+	| { kind: 'line'; data: LineData }
+	| { kind: 'instanced'; data: GeometryData; /** Column-major 4x4 per instance. */ matrices: Float32Array };
 
 class MeshBuilder {
 	positions: number[] = [];
@@ -319,13 +338,197 @@ export function buildPolygon(points: readonly [number, number][], filled = true)
 	return b.build();
 }
 
+export function buildTorus(
+	radius = 1,
+	tube = 0.25,
+	radialSegments = 24,
+	tubularSegments = 48
+): BuiltGeometry {
+	const b = new MeshBuilder();
+	const r = Math.max(3, Math.floor(radialSegments));
+	const t = Math.max(3, Math.floor(tubularSegments));
+	for (let i = 0; i <= t; i++) {
+		const u = (i / t) * Math.PI * 2;
+		const cosU = Math.cos(u);
+		const sinU = Math.sin(u);
+		for (let j = 0; j <= r; j++) {
+			const v = (j / r) * Math.PI * 2;
+			const cosV = Math.cos(v);
+			const sinV = Math.sin(v);
+			b.vertex(
+				(radius + tube * cosV) * cosU,
+				(radius + tube * cosV) * sinU,
+				tube * sinV,
+				cosV * cosU,
+				cosV * sinU,
+				sinV
+			);
+		}
+	}
+	for (let i = 0; i < t; i++) {
+		for (let j = 0; j < r; j++) {
+			const a = i * (r + 1) + j;
+			const c = a + r + 1;
+			b.tri(a, c, a + 1);
+			b.tri(a + 1, c, c + 1);
+		}
+	}
+	return b.build();
+}
+
+export function buildRing(
+	innerRadius = 0.8,
+	outerRadius = 1,
+	segments = 64,
+	filled = true
+): BuiltGeometry {
+	const seg = Math.max(3, Math.floor(segments));
+	if (!filled) {
+		const points: Vec3[] = [];
+		for (let i = 0; i <= seg; i++) {
+			const angle = (i / seg) * Math.PI * 2;
+			points.push([Math.cos(angle) * outerRadius, Math.sin(angle) * outerRadius, 0]);
+		}
+		return buildPolyline(points, true);
+	}
+	const b = new MeshBuilder();
+	for (let i = 0; i <= seg; i++) {
+		const angle = (i / seg) * Math.PI * 2;
+		const cos = Math.cos(angle);
+		const sin = Math.sin(angle);
+		b.vertex(cos * outerRadius, sin * outerRadius, 0, 0, 0, 1);
+		b.vertex(cos * innerRadius, sin * innerRadius, 0, 0, 0, 1);
+	}
+	for (let i = 0; i < seg; i++) {
+		const outerA = i * 2;
+		const innerA = outerA + 1;
+		const outerB = outerA + 2;
+		const innerB = outerA + 3;
+		b.tri(outerA, innerA, outerB);
+		b.tri(outerB, innerA, innerB);
+	}
+	return b.build();
+}
+
+/** 2D profiles of a geometry spec for `extrude`, `revolve` and `sweep`. */
+export function profileFromSpec(
+	spec: GeometrySpec,
+	resolveRef: GeometryResolver | undefined,
+	depth: number
+): ExtrudeProfile[] | null {
+	if (depth > 16) return null;
+	if (spec.kind === 'ref') {
+		const target = resolveRef?.(spec.ref);
+		return target ? profileFromSpec(target, resolveRef, depth + 1) : null;
+	}
+	switch (spec.kind) {
+		case 'polygon': {
+			if (spec.params.filled === false || (spec.params.triangulate && spec.params.triangulate !== 'earcut')) return null;
+			return [{ outer: spec.params.points }];
+		}
+		case 'circle': {
+			const params = spec.params ?? {};
+			if (params.filled === false) return null;
+			const radius = params.radius ?? 1;
+			const start = params.startAngle ?? 0;
+			const end = params.endAngle ?? Math.PI * 2;
+			if (Math.abs(end - start - Math.PI * 2) > 1e-6) return null;
+			return [circleProfile(radius, start, end, params.segments ?? 48)];
+		}
+		case 'ring': {
+			const params = spec.params ?? {};
+			if (params.filled === false) return null;
+			const inner = params.innerRadius ?? 0.8;
+			const outer = params.outerRadius ?? 1;
+			const segments = params.segments ?? 64;
+			return [
+				{
+					outer: circleProfile(outer, 0, Math.PI * 2, segments).outer,
+					holes: [circleProfile(inner, 0, Math.PI * 2, segments).outer]
+				}
+			];
+		}
+		case 'merge': {
+			const profiles: ExtrudeProfile[] = [];
+			for (const child of spec.of) {
+				const childProfiles = profileFromSpec(child, resolveRef, depth + 1);
+				if (!childProfiles) return null;
+				profiles.push(...childProfiles);
+			}
+			return profiles;
+		}
+		default:
+			return null;
+	}
+}
+
 export type GeometryResolver = (key: string) => GeometrySpec | undefined;
 
-/** Build a GeometrySpec. Returns null for kinds outside the Phase 1 subset. */
+export interface BuildGeometryOptions extends CurveOptions {
+	/** Extrusion depth for `extrude` specs; the spec value wins. */
+	depth?: number;
+	/** Expression evaluator for `parametricSurface` and `parametric` specs (u, v -> vec3). */
+	evalParametric?: ParametricEvaluator;
+}
+
+function asMeshBuilt(data: MeshBuffers | null): BuiltGeometry | null {
+	return data ? { kind: 'mesh', data } : null;
+}
+
+/** Closed 3D loop of a loft section spec. */
+function sectionLoop(
+	spec: GeometrySpec,
+	resolveRef: GeometryResolver | undefined,
+	depth: number,
+	options: BuildGeometryOptions
+): Vec3[] | null {
+	if (depth > 16) return null;
+	if (spec.kind === 'ref') {
+		const target = resolveRef?.(spec.ref);
+		return target ? sectionLoop(target, resolveRef, depth + 1, options) : null;
+	}
+	switch (spec.kind) {
+		case 'curve': {
+			const result = evaluateCurve(spec.params.curve, options);
+			return result.ok ? result.curve.points : null;
+		}
+		case 'polyline':
+			return spec.params.points.map((p): Vec3 => [p[0], p[1], p[2]]);
+		case 'polygon':
+			return spec.params.points.map((p): Vec3 => [p[0], p[1], 0]);
+		case 'circle': {
+			const params = spec.params ?? {};
+			const profile = circleProfile(
+				params.radius ?? 1,
+				params.startAngle ?? 0,
+				params.endAngle ?? Math.PI * 2,
+				params.segments ?? 48
+			);
+			return profile.outer.map((p): Vec3 => [p[0], p[1], 0]);
+		}
+		case 'ring': {
+			const params = spec.params ?? {};
+			const profile = circleProfile(params.outerRadius ?? 1, 0, Math.PI * 2, params.segments ?? 64);
+			return profile.outer.map((p): Vec3 => [p[0], p[1], 0]);
+		}
+		case 'merge': {
+			for (const child of spec.of) {
+				const loop = sectionLoop(child, resolveRef, depth + 1, options);
+				if (loop) return loop;
+			}
+			return null;
+		}
+		default:
+			return null;
+	}
+}
+
+/** Build a GeometrySpec. Returns null for kinds outside the current subset. */
 export function buildGeometrySpec(
 	spec: GeometrySpec,
 	resolveRef?: GeometryResolver,
-	depth = 0
+	depth = 0,
+	options: BuildGeometryOptions = {}
 ): BuiltGeometry | null {
 	if (depth > 16) return null;
 	if (spec.kind === 'ref') {
@@ -382,6 +585,125 @@ export function buildGeometrySpec(
 				params.headRadius ?? (params.flat ? 0.04 : 0.06),
 				params.headLength ?? (params.flat ? 0.12 : 0.16)
 			);
+		}
+		case 'torus': {
+			const params = spec.params ?? {};
+			return buildTorus(
+				params.radius ?? 1,
+				params.tube ?? 0.25,
+				params.radialSegments ?? 24,
+				params.tubularSegments ?? 48
+			);
+		}
+		case 'ring': {
+			const params = spec.params ?? {};
+			return buildRing(
+				params.innerRadius ?? 0.8,
+				params.outerRadius ?? 1,
+				params.segments ?? 64,
+				params.filled ?? true
+			);
+		}
+		case 'curve': {
+			const result = evaluateCurve(spec.params.curve, options);
+			if (!result.ok) return null;
+			if (spec.params.as === 'tube') {
+				return asMeshBuilt(buildTube(result.curve.points, 0.02, 8, result.curve.closed));
+			}
+			return buildPolyline(result.curve.points, result.curve.closed);
+		}
+		case 'tube': {
+			const params = spec.params;
+			const result = evaluateCurve(params.curve, options);
+			if (!result.ok) return null;
+			const closed = params.closed ?? result.curve.closed;
+			return asMeshBuilt(
+				buildTube(result.curve.points, params.radius ?? 0.02, params.radialSegments ?? 8, closed)
+			);
+		}
+		case 'points': {
+			return asMeshBuilt(buildPoints(spec.params.points, spec.params.size ?? 0.04));
+		}
+		case 'extrude': {
+			const profiles = profileFromSpec(spec.of, resolveRef, depth + 1);
+			if (!profiles) return null;
+			const result = extrudeProfiles(profiles, spec.depth, spec.bevel ?? 0);
+			return result.ok ? { kind: 'mesh', data: result.data } : null;
+		}
+		case 'revolve': {
+			const profiles = profileFromSpec(spec.of, resolveRef, depth + 1);
+			const contour: Vec2[] | undefined = profiles?.[0]?.outer;
+			if (!contour) return null;
+			const [a, b] = spec.axis;
+			return asMeshBuilt(
+				revolveContour(contour, a, b, spec.angle ?? Math.PI * 2, spec.segments ?? 32)
+			);
+		}
+		case 'sweep': {
+			const profiles = profileFromSpec(spec.profile, resolveRef, depth + 1);
+			const contour = profiles?.[0]?.outer;
+			if (!contour) return null;
+			const path = evaluateCurve(spec.path, options);
+			if (!path.ok) return null;
+			const result = sweepContour(contour, path.curve.points, path.curve.closed, spec.twist ?? 0);
+			return asMeshBuilt(result);
+		}
+		case 'loft': {
+			const loops: Vec3[][] = [];
+			for (const section of spec.sections) {
+				const loop = sectionLoop(section, resolveRef, depth + 1, options);
+				if (!loop) return null;
+				loops.push(loop);
+			}
+			return asMeshBuilt(loftLoops(loops));
+		}
+		case 'parametricSurface': {
+			const params = spec.params;
+			if (!options.evalParametric) return null;
+			return asMeshBuilt(
+				buildParametricSurface(
+					params.position.$expr,
+					options.evalParametric,
+					params.uRange ?? [0, 1],
+					params.vRange ?? [0, 1],
+					params.segments ?? [64, 32]
+				)
+			);
+		}
+		case 'parametric': {
+			if (!options.evalParametric) return null;
+			return asMeshBuilt(
+				buildParametricSurface(
+					spec.position.$expr,
+					options.evalParametric,
+					spec.u,
+					spec.v ?? [0, 1],
+					spec.segments
+				)
+			);
+		}
+		case 'transform': {
+			const built = buildGeometrySpec(spec.of, resolveRef, depth + 1, options);
+			if (!built) return null;
+			if (built.kind === 'mesh') {
+				const data = bakeMeshMatrix(built.data, spec.matrix);
+				return data ? { kind: 'mesh', data } : null;
+			}
+			if (built.kind === 'line') {
+				const data = bakeLineMatrix(built.data, spec.matrix);
+				return data ? { kind: 'line', data } : null;
+			}
+			return null;
+		}
+		case 'instances': {
+			const built = buildGeometrySpec(spec.of, resolveRef, depth + 1, options);
+			if (built?.kind !== 'mesh') return null;
+			const transforms = spec.transforms as TrsInput[];
+			const matrices = new Float32Array(transforms.length * 16);
+			for (let i = 0; i < transforms.length; i++) {
+				matrices.set(composeMatrix(transforms[i]), i * 16);
+			}
+			return { kind: 'instanced', data: built.data, matrices };
 		}
 		case 'merge': {
 			const b = new MeshBuilder();

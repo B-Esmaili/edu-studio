@@ -81,6 +81,7 @@ const CODE_SEVERITIES = {
 	LIMIT_NODES: 'error',
 	LIMIT_GLYPHS: 'error',
 	LIMIT_TRIANGLES: 'error',
+	LIMIT_VERTICES: 'error',
 	LIMIT_ANIMATIONS: 'error',
 	PRES_CONTRAST: 'warning',
 	CAM_MULTIPLE_ACTIVE: 'error',

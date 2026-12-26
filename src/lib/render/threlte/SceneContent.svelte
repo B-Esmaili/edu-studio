@@ -99,7 +99,11 @@
 		const fontProvider = fonts;
 		void runtime;
 		void overlay;
-		const next = new SceneBinder(scene, { fonts: fontProvider });
+		const next = new SceneBinder(scene, {
+			fonts: fontProvider,
+			...(registry ? { registry } : {}),
+			...(runtime.compiled.definitions ? { definitions: runtime.compiled.definitions } : {})
+		});
 		binder = next;
 		renderNow(time);
 		return () => {
