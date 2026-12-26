@@ -90,3 +90,13 @@ The mock must stream `chat/completions` responses with `tool_calls`. This only p
 
 - Tests assert that the scene is valid and contains the expected node types and an animation. They do not check the exact visual result of the model's scene (only that a real PNG preview was rendered).
 - The repair injection depends on the provider using the OpenAI chat completions stream format. Plain JSON completions are supported too. Providers with a different wire format need their own adapter and injector.
+
+## 6. Result (2026-12-26)
+
+The real-provider run passed 3/3 with an OpenAI-compatible provider, model `comp/deepseek-v4-flash`:
+
+- EN build + preview: pass.
+- FA build + preview: pass.
+- EN repair of one injected bad patch: pass.
+
+The first run failed EN and FA with "The turn reached its tool call limit": the model spent the 16 tool calls probing patch op names, because the scene guide did not list them. The fix was in the prompt, not the test: `sceneGuide.md` now has "Node fields" and "Patch format (apply_patch)" sections with all op names, shapes and one complete example, and `system.md` points to them (prompt version 2).

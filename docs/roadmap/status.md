@@ -1,33 +1,35 @@
 # Task status
 
-Last update: 2026-12-25 (Phase 1 done; Phase 2 exit criteria met with review and P2 gap fixes in the working tree, not committed; Phase 3 built except the real-provider run, open without `AI_API_KEY`. See "Phase 1-3 status" below.)
+Last update: 2026-12-26 (Phase 1-3 done. The P3 real-provider live run passed all 3 tests on 2026-12-26 with an OpenAI-compatible provider, model `comp/deepseek-v4-flash`; prompt version 2 adds the patch format to the scene guide. Known limits and open work are listed under "Phase 1-3 status" below.)
 
 ## Phase 1-3 status
 
-**Phase 1-3 is not fully done.** Current state:
+**Phase 1-3 is done** (2026-12-26). Evidence:
 
-- **Phase 1: done** (2026-12-25). Contracts, text core, boundary test, thin renderer slice in EN and FA.
-- **Phase 2: exit criteria met, not signed off.** The review fixes and P2 gap fixes are applied and tested in the working tree, but they are not committed or pushed yet.
-- **Phase 3: built, exit criterion open.** Tools, session loop, mock evals, real preview renderer and export pre-spike work. The real-provider run is not done because `AI_API_KEY` is not set.
+- **Phase 1** (2026-12-25): contracts, text core, boundary test, thin renderer slice in EN and FA.
+- **Phase 2** (2026-12-25; review fixes and P2 gap fixes committed 2026-12-26): patch engine, compile/evaluate, runtime, text wrap and align, save/load round trip. Review fixes: layout cache key (line height, wrap default) and expression order after tracks. P2 gap fixes: `TEXT_GLYPH_MISSING`, `TEXT_OVERFLOW`, `CAM_MULTIPLE_ACTIVE` and the real `FrameState.missingGlyphs` count.
+- **Phase 3** (2026-12-26): AI tools, session loop, mock evals, real preview renderer and export pre-spike. The real-provider live run passed all 3 tests (`bun run test:live`) on 2026-12-26 with an OpenAI-compatible provider, model `comp/deepseek-v4-flash`: EN build + preview, FA build + preview, and repair of one injected bad patch. The first run hit the 16-tool-call limit because the patch op format was not documented for the model. The scene guide and system prompt now list the patch format and one full example (prompt version 2); each live turn then finished in about 25 to 32 s.
 
-### Open items
+### Known limits and open work after Phase 1-3
 
-1. **Real-provider P3 run.** Run `bun run test:live` with a real key (EN build + preview, FA build + preview, repair of one injected error). Setup: `docs/development/ai-live-run.md`. After the run, record provider, model and date next to AI-004. The harness passed against a local OpenAI-compatible mock only.
-2. **Review fixes.** Layout cache key (line height, wrap default) and expression order (bindings after tracks) are fixed in the working tree with tests, but not committed. Review limits still open for later phases:
-   - `runtime.layoutText` ignores time, params and bindings.
-   - Text layout runs in the renderer (binder and overlay); `FrameState` carries text placement and counts, not layout data.
-   - `box.billboard` and text box anchors do not apply to 3D text.
-   - The 3D text mesh key does not include line height, align or max width.
-   - RTL `anchorX: start` keeps the left edge at the anchor.
-   - `inspectSimulations()` is a Phase 9 stub.
-3. **P2 gaps.** Missing-glyph and overflow diagnostics (`TEXT_GLYPH_MISSING`, `TEXT_OVERFLOW`), single-active camera validation (`CAM_MULTIPLE_ACTIVE`) and the real `FrameState.missingGlyphs` count are fixed in the working tree with tests, but not committed. Also open: CI is not set up (TEST-001 is local only) and `docs/modules` does not exist yet.
+These items do not block the Phase 1-3 exit criteria:
+
+- `runtime.layoutText` ignores time, params and bindings.
+- Text layout runs in the renderer (binder and overlay); `FrameState` carries text placement and counts, not layout data.
+- `box.billboard` and text box anchors do not apply to 3D text.
+- The 3D text mesh key does not include line height, align or max width.
+- RTL `anchorX: start` keeps the left edge at the anchor.
+- `inspectSimulations()` is a Phase 9 stub.
+- CI is not set up (TEST-001 is local only).
+- `docs/modules` does not exist yet.
+- The live run is one manual run per provider and model; run it again when the prompt, a tool or the provider changes.
 
 | Task | Status | Evidence |
 |---|---|---|
 | FOUND-001 | done | `tests/contracts/boundaries.test.ts` (9 tests): layer rules from section 5.1, own-folder imports, synthetic violation checks, `#lib` handling, spike isolation |
 | FOUND-002 | done | `zod` (runtime), `vitest`, `@types/node` and `@playwright/test` (dev), `vitest.config.ts`, `playwright.config.ts` (Edge channel, software WebGL, dev server on 127.0.0.1:4173). |
 | FOUND-003 | done | `docs/architecture/README.md`, `docs/architecture/schema/`, `docs/roadmap/status.md`, `docs/decisions/` (README, ADR template, ADR-015), `docs/development/ai-live-run.md`. `docs/modules` is still to add with the first module docs. |
-| FOUND-004 | done | Scripts: `test` (vitest), `test:visual` (playwright), `bench` (`bun scripts/bench.ts`), `check`, `schema:gen`, `ai-schema:gen`. |
+| FOUND-004 | done | Scripts: `test` (vitest), `test:visual` (playwright), `test:live` (real-provider live run, skips without `AI_API_KEY`), `bench` (`bun scripts/bench.ts`), `check`, `schema:gen`, `ai-schema:gen`, `build`. |
 | IR-001 | done | `core/ir/{ids,version,schema,types}.ts`; golden `docs/architecture/schema/edu-scene-v1.schema.json`; `tests/unit/ir/schema.test.ts` (37 tests); `tests/contracts/schema-golden.test.ts` (1 test) |
 | IR-002 | done | `core/ir/diagnostics.ts` (63 codes), `core/i18n/catalogs/{en,fa}.ts`, `core/i18n/catalog.ts`; `tests/contracts/diagnostic-catalog.test.ts` (11 tests) |
 | IR-003 | done (Phase 1 scope) | `core/scene/validate.ts`; `tests/unit/scene/validate.test.ts` (27 tests). Checks: schema, unique/invalid IDs, tree cycles, geometry and asset refs, parameters, modules through the registry interface, node types/props/containers, expressions, animation targets/properties/ranges/groups, timeline group cycles, interactions, `$sim` refs and outputs, node/animation budgets, deterministic sort. Text, math, geometry and conflict passes come with their owning services. |
@@ -43,7 +45,7 @@ Last update: 2026-12-25 (Phase 1 done; Phase 2 exit criteria met with review and
 | AI-001 | done | `ai/providers/{provider,mockProvider,httpProvider}.ts` (provider-neutral contracts, scripted `MockProvider`, OpenAI-compatible chat completions adapter with SSE + JSON parsing), `src/routes/api/ai/chat/+server.ts` proxy (`AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`, key stays on server). `tests/unit/ai/providers.test.ts` (11 tests), `tests/unit/ai/route.test.ts` (5 tests). Real-provider live run harness: `bun run test:live` (`tests/live/ai-live.spec.ts`, `docs/development/ai-live-run.md`). Real provider call not run yet (no `AI_API_KEY`); the harness passed against a local OpenAI-compatible mock. |
 | AI-002 | done (Phase 3 scope) | `ai/tools/toolSchemas.ts` (Zod input schemas, 8 tool definitions, `TOOL_SCHEMA_TOKEN_BUDGET`), `ai/tools/toolServer.ts` (`discover_capabilities`, `describe` with did-you-mean suggestions and per-session cache, `search_examples` with optional document, `read_scene`, `validate_scene`, `evaluate_at`), `ai/tools/readScene.ts`, `ai/tools/evaluateAt.ts`. `tests/unit/ai/tools.test.ts` (16 tests); golden `docs/architecture/schema/ai-tools-v1.schema.json` (`bun run ai-schema:gen`). `evaluate_at` uses default camera and `bounds: null`; geometry bounds, text layout metrics, sim outputs and camera nodes come with later services. |
 | AI-003 | done | `apply_patch` tool in `ai/tools/toolServer.ts` over `applyPatch` with full `validateDocument` (atomic, stale revision hint, `createdIds`), `ai/tools/diagnostics.ts` (`compactIssues`, max 20 + `truncated`, severity filter, en/fa messages via `localizeDiagnostic`). Covered by `tests/unit/ai/tools.test.ts` and `tests/unit/ai/session.test.ts`. |
-| AI-004 | done (tool); P3 real-provider run open | `render_preview` tool checks compiled scene, size, locale and diagnostics; uses injected `PreviewRenderer` (`PreviewRequest`, `PreviewRenderResult`, `PREVIEW_FAILED` on missing/throwing renderer). `render/threlte/preview.ts` (`createScenePreviewRenderer`) renders the real Threlte scene + overlay to a PNG data URL; `ui/AiPanel.svelte` runs the tool loop in the browser through `/api/ai/chat`. `tests/visual/studio.spec.ts` runs the full tool loop against a mocked proxy and checks the real preview image. Real provider call not run (no `AI_API_KEY`). |
+| AI-004 | done | `render_preview` tool checks compiled scene, size, locale and diagnostics; uses injected `PreviewRenderer` (`PreviewRequest`, `PreviewRenderResult`, `PREVIEW_FAILED` on missing/throwing renderer). `render/threlte/preview.ts` (`createScenePreviewRenderer`) renders the real Threlte scene + overlay to a PNG data URL; `ui/AiPanel.svelte` runs the tool loop in the browser through `/api/ai/chat`. `tests/visual/studio.spec.ts` runs the full tool loop against a mocked proxy and checks the real preview image. Real provider call not run (no `AI_API_KEY`). |
 | AI-005 | done | `ai/prompts/{system,sceneGuide,persianGuide}.md` (version headers, `PROMPT_VERSION = 1`), `ai/prompts/index.ts` (`buildCapabilityIndex`, `CAPABILITY_INDEX_TOKEN_BUDGET = 2500`, `estimateTokens = ceil(len/4)`, `buildSystemPrompt` with capability index + scene summary + Persian guide for `fa`). `ai/session.ts` (`runAiTurn`): tool loop, 16-call default budget (`AI_TURN_BUDGET`), repair stop after 3 repeats of one error code, abort at any point, provider errors; `tests/unit/ai/prompts.test.ts` (7 tests), `tests/unit/ai/session.test.ts` (9 tests). |
 | AI-006 | done | `ai/evals/fixtureRegistry.ts` (fixture core module: `core.group`, `core.text`, `primitive.sphere`, `primitive.arrow`, examples, docs; `createBaseDocument`), `ai/evals/assertions.ts`, `ai/evals/runner.ts`, `ai/evals/fixtures/{en-sphere-arrow,fa-sphere-arrow,repair-injected-error}.json`. `tests/unit/ai/evals.test.ts` (6 tests): all 3 scripted fixtures pass; repair fixture fails once then recovers; Persian fixture checks both locales. |
 | AI-007 | done (Phase 3 scope) | `search_examples` with `includeDocument` and limit/truncated, `buildCapabilityIndex` token budget, `describe` per-session cache and did-you-mean suggestions. Example compile smoke gate (SDK-003) still pending. |
@@ -75,6 +77,13 @@ Last update: 2026-12-25 (Phase 1 done; Phase 2 exit criteria met with review and
 | RENDER-006 | done (Phase 2 scope) | `render/threlte/materials.ts` unlit/lit material mapping; lines and primitives render through the geometry bridge. Dashed `Line2` is P4+. |
 | STUDIO-001 | done | `src/routes/+page.svelte`: `ui/SceneTree.svelte`, play/scrub, `ui/DiagnosticsList.svelte`, save/load JSON, `ui/AiPanel.svelte`; localized with `ui/i18n.svelte.ts`. Browser tests in `tests/visual/studio.spec.ts`. |
 | SDK-001 | done | `core/module/{sdk,registry,semver}.ts`; `modules/core/index.ts` registers the core node types (`core.group`, `core.text`, `core.camera`, `core.light`, primitives); capability descriptor IR-007; `tests/unit/module/registry.test.ts`. |
+
+P3 real-provider live run (2026-12-26):
+
+- `bun run test:live` passed 3/3 against an OpenAI-compatible provider (model `comp/deepseek-v4-flash`): EN build + preview, FA build + preview, repair of one injected bad patch.
+- First attempt: EN and FA failed with "The turn reached its tool call limit" because the scene guide did not document the `apply_patch` op names or node fields, and `describe` has no entries for patch operations. The model spent the 16 calls probing op names.
+- Fix: `prompts/sceneGuide.md` now has "Node fields" and "Patch format (apply_patch)" sections (all op names, shapes and one complete patch example); `prompts/system.md` points to them and gives a call budget hint. `PROMPT_VERSION` is 2; `tests/unit/ai/prompts.test.ts` checks version 2.
+- Harness: `playwright.live.config.ts` also loads `AI_*` from `.env`/`.env.local` so the tests and the dev server see the same values; the real shell environment wins.
 
 AI live run setup (P3 exit criterion, 2026-12-25):
 

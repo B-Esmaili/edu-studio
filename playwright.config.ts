@@ -23,6 +23,9 @@ export default defineConfig({
 		command: 'bun run dev -- --host 127.0.0.1 --port 4173',
 		url: 'http://127.0.0.1:4173',
 		reuseExistingServer: true,
-		timeout: 60_000
+		timeout: 60_000,
+		// These tests expect a provider that is not configured. Blank the key so a
+		// local .env (used by the live run) does not turn the chat into a real call.
+		env: { ...process.env, AI_API_KEY: '' }
 	}
 });

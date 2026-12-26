@@ -11,7 +11,7 @@ import type { ModuleRegistry } from '../../core/module/sdk.ts';
 import type { SceneDocument } from '../../core/ir/types.ts';
 import { readSceneSummary } from '../tools/readScene.ts';
 
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 
 export const PROMPTS = {
 	version: PROMPT_VERSION,

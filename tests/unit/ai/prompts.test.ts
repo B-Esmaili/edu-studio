@@ -16,10 +16,10 @@ import {
 
 describe('prompts', () => {
 	it('has versioned prompt files', () => {
-		expect(PROMPT_VERSION).toBe(1);
-		expect(PROMPTS.version).toBe(1);
+		expect(PROMPT_VERSION).toBe(2);
+		expect(PROMPTS.version).toBe(2);
 		for (const text of [PROMPTS.system, PROMPTS.sceneGuide, PROMPTS.persianGuide]) {
-			expect(text).toContain('Version: 1');
+			expect(text).toContain('Version: 2');
 		}
 		expect(PROMPTS.system.length).toBeGreaterThan(100);
 		expect(PROMPTS.sceneGuide.length).toBeGreaterThan(100);
