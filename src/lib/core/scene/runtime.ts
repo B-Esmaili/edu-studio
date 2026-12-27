@@ -57,6 +57,17 @@ export interface RuntimeEvaluateOptions {
 	contentLocale?: string;
 }
 
+export interface RuntimeProfile {
+	/** Wall-clock time of one evaluate call in milliseconds (PERF-002). */
+	evaluateMs: number;
+	items: number;
+	glyphs: number;
+	instances: number;
+	missingGlyphs: number;
+	geometryBuild: { entries: number; hits: number; misses: number; maxEntries: number };
+	geometryDiagnostics: { entries: number; maxEntries: number };
+}
+
 export interface SceneRuntime {
 	readonly document: SceneDocument;
 	readonly compiled: CompiledScene;
@@ -89,6 +100,16 @@ export interface SceneRuntime {
 		params?: Record<string, unknown>,
 		options?: RuntimeEvaluateOptions
 	): Diagnostic[];
+	/**
+	 * One profiling evaluation (PERF-002): frame time plus geometry cache hit
+	 * counters. The returned numbers depend on wall clock and are not part of
+	 * FrameState.
+	 */
+	profile(
+		time?: number,
+		params?: Record<string, unknown>,
+		options?: RuntimeEvaluateOptions
+	): RuntimeProfile;
 }
 
 export class SceneCompileError extends Error {
@@ -165,7 +186,8 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 				...(opts.registry ? { registry: opts.registry } : {}),
 				...(contentLocale ? { contentLocale } : {}),
 				...(opts.fonts ? { fonts: opts.fonts } : {}),
-				layoutCache: cache
+				layoutCache: cache,
+				geometryBuildCache
 			};
 			return evaluateFrame(compiled, time, evaluateOptions);
 		},
@@ -276,7 +298,8 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 			const frame = evaluateFrame(compiled, time, {
 				...(params ? { params } : {}),
 				...(opts.registry ? { registry: opts.registry } : {}),
-				...(contentLocale ? { contentLocale } : {})
+				...(contentLocale ? { contentLocale } : {}),
+				geometryBuildCache
 			});
 			const buildOptions = createGeometryBuildOptions(opts.registry);
 			const resolver = (key: string) => compiled.definitions[key];
@@ -294,6 +317,41 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 				}
 			}
 			return out;
+		},
+
+		profile(
+			time = 0,
+			params?: Record<string, unknown>,
+			options?: RuntimeEvaluateOptions
+		): RuntimeProfile {
+			const contentLocale = options?.contentLocale ?? opts.contentLocale;
+			const started = performance.now();
+			const frame = evaluateFrame(compiled, time, {
+				...(params ? { params } : {}),
+				...(opts.registry ? { registry: opts.registry } : {}),
+				...(contentLocale ? { contentLocale } : {}),
+				...(opts.fonts ? { fonts: opts.fonts } : {}),
+				layoutCache: cache,
+				geometryBuildCache
+			});
+			const evaluateMs = performance.now() - started;
+			return {
+				evaluateMs,
+				items: frame.stats.items,
+				glyphs: frame.stats.glyphs,
+				instances: frame.stats.instances,
+				missingGlyphs: frame.stats.missingGlyphs,
+				geometryBuild: {
+					entries: geometryBuildCache.entries.size,
+					hits: geometryBuildCache.hits,
+					misses: geometryBuildCache.misses,
+					maxEntries: geometryBuildCache.maxEntries
+				},
+				geometryDiagnostics: {
+					entries: geometryDiagnosticsCache.entries.size,
+					maxEntries: geometryDiagnosticsCache.maxEntries
+				}
+			};
 		}
 	};
 	return runtime;

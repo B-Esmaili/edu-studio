@@ -34,6 +34,9 @@ import type {
 import { CURRENT_IR_VERSION, SCENE_FORMAT } from '../ir/version.ts';
 import { collectReferences, compileExpression, parameterExprType } from '../expr/index.ts';
 import type { ExprType, FunctionSignature, PathSegment, ReferenceContext } from '../expr/types.ts';
+import { createGeometryBuildOptions } from './geometryEval.ts';
+import { checkMorphCompatibility, nodeGeometrySpec, resolveMorphTarget } from './nodeGeometry.ts';
+import type { ModuleRegistry } from '../module/sdk.ts';
 
 // ---------------------------------------------------------------------------
 // Registry contract used by validation (SDK-001 implements this)
@@ -904,6 +907,26 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 			}
 		}
 
+		if (animation.kind === 'morph' && targetEntry) {
+			const props = (targetEntry.node.props ?? {}) as Record<string, unknown>;
+			const fromSpec = nodeGeometrySpec(targetEntry.node.type, props);
+			const nodes = [...nodeById.values()].map((entry) => ({ node: entry.node }));
+			const toSpec = resolveMorphTarget(animation.to, nodes, doc.definitions.geometries);
+			const options = createGeometryBuildOptions(registry as unknown as ModuleRegistry | undefined);
+			const compatibility =
+				fromSpec && toSpec
+					? checkMorphCompatibility(fromSpec, toSpec, doc.definitions.geometries, options)
+					: { ok: false, reason: 'missing' };
+			if (!compatibility.ok) {
+				report(ctx, 'ANIM_MORPH_INCOMPATIBLE', {
+					path: `${path}/to`,
+					animationId: animation.id,
+					params: { id: animation.id },
+					hint: `Morph needs the same mesh topology (${compatibility.reason ?? 'incompatible'}). Use create/destroy crossfade or a shared parametric surface.`
+				});
+			}
+		}
+
 		const badRange =
 			animation.start < 0 ||
 			(animation.delay ?? 0) < 0 ||
@@ -948,7 +971,16 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 			}
 			walkBindings(ctx, key.to, `${path}/keys/${k}/to`);
 		});
-		walkBindings(ctx, animation.to, `${path}/to`);
+		if (
+			animation.kind === 'morph' &&
+			isRecord(animation.to) &&
+			typeof animation.to.kind === 'string'
+		) {
+			// Morph targets are geometry specs: walk them with geometry variables (u/v, curve x).
+			walkGeometry(ctx, animation.to as unknown as GeometrySpec, `${path}/to`);
+		} else {
+			walkBindings(ctx, animation.to, `${path}/to`);
+		}
 		walkBindings(ctx, animation.from, `${path}/from`);
 
 		if (animation.group !== undefined && !timelineGroupIds.has(animation.group)) {

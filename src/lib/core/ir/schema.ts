@@ -529,6 +529,8 @@ export const AnimationSpecSchema = z.strictObject({
 	delay: z.number().optional(),
 	ease: EaseSpecSchema.optional(),
 	fill: z.enum(['hold', 'none']).optional(),
+	/** keys/set only: `to` values are offsets added to the base value */
+	relative: z.boolean().optional(),
 	priority: z.number().optional(),
 	group: SceneIdSchema.optional(),
 	loop: LoopSchema.optional(),

@@ -53,6 +53,15 @@ export interface TextPlacement {
 	glyphCount: number;
 }
 
+export interface MorphState {
+	/** Source geometry spec (the node geometry). */
+	from: GeometrySpec;
+	/** Target geometry spec from the morph animation. */
+	to: GeometrySpec;
+	/** Eased progress in [0, 1]. */
+	progress: number;
+}
+
 export interface RenderItem {
 	/** Stable key: node id or `nodeId/slot`. */
 	key: string;
@@ -70,7 +79,11 @@ export interface RenderItem {
 	text?: TextPlacement;
 	drawProgress?: number;
 	reveal?: number;
+	/** Reveal unit: word (default) or grapheme cluster. */
+	revealUnit?: 'word' | 'grapheme';
 	highlight?: number;
+	/** Geometry morph state (ANIM-006): interpolate from -> to by progress. */
+	morph?: MorphState;
 	instances?: Float32Array;
 }
 

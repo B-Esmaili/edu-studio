@@ -7,6 +7,12 @@
 	import { serializeDocument } from '#lib/core/ir/serialize.ts';
 	import { loadDocument } from '#lib/core/scene/load.ts';
 	import { loadBrowserFonts } from '#lib/core/text/fonts/loaders/browser.ts';
+	import {
+		advancePlayback,
+		createPlaybackState,
+		type PlaybackLoopMode
+	} from '#lib/core/animation/playback.ts';
+	import { untrack } from 'svelte';
 	import { formatNumber } from '#lib/core/i18n/format.ts';
 	import type { SceneDocument } from '#lib/core/ir/types.ts';
 	import type { FrameState } from '#lib/core/scene/frame.ts';
@@ -28,6 +34,9 @@
 	let fontError = $state('');
 	let time = $state(0);
 	let playing = $state(false);
+	let speed = $state(1);
+	let direction = $state<1 | -1>(1);
+	let loopMode = $state<PlaybackLoopMode>('none');
 	let stats = $state<Pick<FrameState['stats'], 'items' | 'glyphs' | 'instances' | 'missingGlyphs'> | null>(null);
 	let loadError = $state('');
 	let sceneView: ReturnType<typeof SceneView> | undefined = $state();
@@ -70,23 +79,32 @@
 	const issues = $derived([...compiled.issues, ...textIssues, ...geometryIssues]);
 	const duration = $derived(runtime?.duration ?? 0);
 
-	// Wall-clock playback maps time to scene time; paused/seeked renders one frame.
+	// Wall-clock playback maps time to scene time through the pure playback
+	// controller (ANIM-007); paused/seeked renders one frame.
 	$effect(() => {
 		if (!playing || !runtime) return;
-		const total = runtime.duration;
-		let current = time;
+		const initialSpeed = speed;
+		const initialLoop = loopMode;
+		let state = createPlaybackState({
+			duration: runtime.duration,
+			time: untrack(() => time),
+			playing: true,
+			speed: initialSpeed,
+			direction: untrack(() => direction),
+			loop: initialLoop
+		});
 		let last = performance.now();
 		let frame = 0;
 		const tick = (now: number) => {
 			const delta = Math.min(0.1, (now - last) / 1000);
 			last = now;
-			current += delta;
-			if (current >= total) {
-				time = total;
+			state = advancePlayback(state, delta);
+			time = state.time;
+			direction = state.direction;
+			if (!state.playing) {
 				playing = false;
 				return;
 			}
-			time = current;
 			frame = requestAnimationFrame(tick);
 		};
 		frame = requestAnimationFrame(tick);
@@ -205,6 +223,31 @@
 						{playing ? i18n.t('studio.pause') : i18n.t('studio.play')}
 					</button>
 					<button type="button" onclick={restart}>{i18n.t('studio.restart')}</button>
+					<label class="speed">
+						{i18n.t('studio.speed')}
+						<select
+							value={speed}
+							onchange={(event) => (speed = Number(event.currentTarget.value))}
+						>
+							{#each [0.5, 1, 2] as option (option)}
+								<option value={option}>{formatNumber(option, i18n.locale)}×</option>
+							{/each}
+						</select>
+					</label>
+					<button
+						type="button"
+						onclick={() =>
+							(loopMode = loopMode === 'none' ? 'loop' : loopMode === 'loop' ? 'reverse' : 'none')}
+					>
+						{loopMode === 'none'
+							? i18n.t('studio.loopNone')
+							: loopMode === 'loop'
+								? i18n.t('studio.loop')
+								: i18n.t('studio.loopReverse')}
+					</button>
+					<button type="button" onclick={() => (direction = direction === 1 ? -1 : 1)}>
+						{direction === 1 ? i18n.t('studio.reverse') : i18n.t('studio.forward')}
+					</button>
 					<input
 						type="range"
 						min="0"
@@ -331,6 +374,23 @@
 	.controls input[type='range'] {
 		flex: 1;
 		min-inline-size: 120px;
+	}
+
+	.speed {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		font-size: 0.8rem;
+		color: #cbd5e1;
+	}
+
+	.speed select {
+		font: inherit;
+		padding: 0.2rem 0.35rem;
+		border-radius: 0.375rem;
+		border: 1px solid #475569;
+		background: #1e293b;
+		color: #e2e8f0;
 	}
 
 	.time,

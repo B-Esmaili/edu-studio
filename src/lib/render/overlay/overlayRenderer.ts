@@ -83,7 +83,9 @@ export class OverlayRenderer {
 				opacity: item.opacity,
 				anchorX,
 				anchorY: placement.box.anchorY ?? 'middle',
-				...(item.reveal !== undefined ? { reveal: item.reveal, unitKind: 'word' } : {}),
+				...(item.reveal !== undefined
+					? { reveal: item.reveal, unitKind: item.revealUnit ?? 'word' }
+					: {}),
 				provider: this.fonts
 			});
 			stats.items++;

@@ -17,10 +17,21 @@ export interface GeometryBuildCache {
 	readonly maxEntries: number;
 	readonly scopes: WeakMap<object, number>;
 	nextScope: number;
+	/** Number of cache hits since creation (profiling). */
+	hits: number;
+	/** Number of cache misses since creation (profiling). */
+	misses: number;
 }
 
 export function createGeometryBuildCache(maxEntries = 64): GeometryBuildCache {
-	return { entries: new Map(), maxEntries: Math.max(1, Math.floor(maxEntries)), scopes: new WeakMap(), nextScope: 1 };
+	return {
+		entries: new Map(),
+		maxEntries: Math.max(1, Math.floor(maxEntries)),
+		scopes: new WeakMap(),
+		nextScope: 1,
+		hits: 0,
+		misses: 0
+	};
 }
 
 /** Collect referenced definitions the spec uses, so their changes invalidate the cache key. */
@@ -84,7 +95,11 @@ export function getCachedGeometryBuild(
 	cache: GeometryBuildCache,
 	key: string
 ): BuiltGeometry | null | undefined {
-	if (!cache.entries.has(key)) return undefined;
+	if (!cache.entries.has(key)) {
+		cache.misses++;
+		return undefined;
+	}
+	cache.hits++;
 	const value = cache.entries.get(key) ?? null;
 	// Refresh LRU order on a hit.
 	cache.entries.delete(key);

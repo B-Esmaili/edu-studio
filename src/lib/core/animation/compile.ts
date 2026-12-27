@@ -48,6 +48,10 @@ export interface TimelineAnimation {
 	priority?: number;
 	group?: string;
 	loop?: Loop;
+	relative?: boolean;
+	unit?: 'word' | 'grapheme';
+	padding?: number;
+	instant?: boolean;
 }
 
 export interface TimelineGroupInput {
@@ -105,6 +109,12 @@ export interface ResolvedTrack {
 	loop?: Loop;
 	/** End of the loop window when loop.count is finite; otherwise undefined. */
 	loopEnd?: number;
+	/** reveal only: unit of reveal (default "word"). */
+	unit?: 'word' | 'grapheme';
+	/** camera.focus only: framing padding (default 1). */
+	padding?: number;
+	/** camera.focus only: skip interpolation. */
+	instant?: boolean;
 }
 
 export interface TimelineResult {
@@ -170,13 +180,32 @@ function collectNodeIds(nodes: readonly TimelineNodeInput[], into: Set<string>):
 	}
 }
 
+/**
+ * Activity window end of a property track. A finite loop covers start..loopEnd;
+ * an infinite loop never ends. `fill: hold` keeps the last value but does not
+ * extend the write window, so sequential windows that touch at one instant do
+ * not conflict.
+ */
+function activityEnd(track: ResolvedTrack): number {
+	if (track.loop && track.loop.count === 'infinite') return Number.POSITIVE_INFINITY;
+	return track.loopEnd ?? track.end;
+}
+
+/** True when two write windows share time (positive overlap or one instant). */
 function overlaps(a: ResolvedTrack, b: ResolvedTrack): boolean {
-	const aEnd = a.loopEnd ?? a.end;
-	const bEnd = b.loopEnd ?? b.end;
-	if (a.start < bEnd && b.start < aEnd) return true;
-	if (a.start === b.start) return true;
-	if (a.start === aEnd && a.start > b.start && a.start < bEnd) return true;
-	if (b.start === bEnd && b.start > a.start && b.start < aEnd) return true;
+	const aStart = a.start;
+	const aEnd = activityEnd(a);
+	const bStart = b.start;
+	const bEnd = activityEnd(b);
+	// Positive-length intersection.
+	if (aStart < bEnd && bStart < aEnd) return true;
+	// Instant tracks (set, zero length): conflict only when both write at that instant.
+	const aInstant = aStart === aEnd;
+	const bInstant = bStart === bEnd;
+	if (aInstant && bInstant) return aStart === bStart;
+	if (aInstant) return aStart > bStart && aStart < bEnd;
+	if (bInstant) return bStart > aStart && bStart < aEnd;
+	// Windows that only touch at one boundary are sequential, not a conflict.
 	return false;
 }
 
@@ -366,11 +395,14 @@ export function compileTimeline(source: TimelineSource, env: TimelineEnv = {}): 
 			...(Object.hasOwn(animation, 'to') && animation.to !== undefined
 				? { to: animation.to }
 				: {}),
-			relative: false,
+			relative: animation.relative === true,
 			fill: animation.fill ?? 'hold',
 			priority: animation.priority ?? 0,
 			...(animation.loop !== undefined ? { loop: animation.loop } : {}),
-			...(loopEnd !== undefined ? { loopEnd } : {})
+			...(loopEnd !== undefined ? { loopEnd } : {}),
+			...(animation.unit !== undefined ? { unit: animation.unit } : {}),
+			...(animation.padding !== undefined ? { padding: animation.padding } : {}),
+			...(animation.instant !== undefined ? { instant: animation.instant } : {})
 		});
 		return loopEnd ?? end;
 	};

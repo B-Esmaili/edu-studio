@@ -6,6 +6,18 @@ import { compileExpression, evaluateExpression, type EvalEnv } from '../expr/ind
 import { evaluateTrack } from '../animation/tracks.ts';
 import { eulerToQuaternion, type Quaternion } from '../animation/interpolate.ts';
 import { composeMatrix, multiplyMatrix4 } from '../geometry/compose/transform.ts';
+import {
+	buildGeometrySpecCached,
+	createGeometryBuildCache,
+	type GeometryBuildCache
+} from '../geometry/cache.ts';
+import type { BuiltGeometry } from '../geometry/primitives.ts';
+import { createGeometryBuildOptions } from './geometryEval.ts';
+import {
+	checkMorphCompatibility,
+	geometryForPrimitive,
+	resolveMorphTarget
+} from './nodeGeometry.ts';
 import { resolveLocalizedText, type NormalizedNode } from './normalize.ts';
 import type { CompiledScene } from './compile.ts';
 import type { GeometrySpec, ParameterDef, Space, TextDirection } from '../ir/types.ts';
@@ -39,6 +51,8 @@ export interface EvaluateOptions {
 	fonts?: FontProvider;
 	/** Optional shared layout cache (used when fonts are given). */
 	layoutCache?: LayoutCache;
+	/** Optional shared geometry build cache for morph compatibility checks. */
+	geometryBuildCache?: GeometryBuildCache;
 }
 
 /** Layout input for a resolved text placement (shared by evaluate, overlay and preview). */
@@ -369,59 +383,6 @@ function isLineGeometry(spec: GeometrySpec): boolean {
 	return false;
 }
 
-function geometryForPrimitive(type: string, props: Record<string, unknown>): GeometrySpec | null {
-	switch (type) {
-		case 'primitive.sphere':
-			return { kind: 'sphere', params: { ...(typeof props.radius === 'number' ? { radius: props.radius } : {}) } };
-		case 'primitive.box':
-			return { kind: 'box', ...(Array.isArray(props.size) ? { params: { size: props.size as Vec3 } } : {}) };
-		case 'primitive.plane':
-			return {
-				kind: 'plane',
-				params: {
-					...(typeof props.width === 'number' ? { width: props.width } : {}),
-					...(typeof props.height === 'number' ? { height: props.height } : {})
-				}
-			};
-		case 'primitive.arrow':
-			return {
-				kind: 'arrow',
-				params: {
-					from: asVec3(props.from, [0, 0, 0]),
-					to: asVec3(props.to, [1, 0, 0]),
-					...(typeof props.shaftRadius === 'number'
-						? { shaftRadius: props.shaftRadius }
-						: typeof props.thickness === 'number'
-							? { shaftRadius: props.thickness }
-							: {}),
-					...(typeof props.headRadius === 'number' ? { headRadius: props.headRadius } : {}),
-					...(typeof props.headLength === 'number' ? { headLength: props.headLength } : {}),
-					...(props.flat === true ? { flat: true } : {})
-				}
-			};
-		case 'primitive.line':
-			return {
-				kind: 'line',
-				params: {
-					from: asVec3(props.from, [0, 0, 0]),
-					to: asVec3(props.to, [1, 0, 0])
-				}
-			};
-		case 'primitive.circle':
-			return {
-				kind: 'circle',
-				params: {
-					...(typeof props.radius === 'number' ? { radius: props.radius } : {}),
-					...(typeof props.startAngle === 'number' ? { startAngle: props.startAngle } : {}),
-					...(typeof props.endAngle === 'number' ? { endAngle: props.endAngle } : {}),
-					...(typeof props.filled === 'boolean' ? { filled: props.filled } : {})
-				}
-			};
-		default:
-			return null;
-	}
-}
-
 function resolveMaterial(values: MutableNodeValues): ResolvedMaterial {
 	const material = values.material;
 	const line = isRecord(material.line)
@@ -515,7 +476,9 @@ interface NodeOpState {
 	destroy: { start: number; active: boolean; progress: number } | null;
 	draw?: number;
 	reveal?: number;
+	revealUnit?: 'word' | 'grapheme';
 	highlight?: number;
+	morph?: { to: unknown; progress: number };
 }
 
 function emptyOpState(): NodeOpState {
@@ -532,6 +495,10 @@ export function evaluateFrame(
 	const contentLocale = opts.contentLocale ?? compiled.contentLocale;
 	const registry = opts.registry;
 	const functionLookup = (name: string) => registry?.getExpressionFunction(name);
+	const definitions = compiled.definitions;
+	const buildOptions = createGeometryBuildOptions(registry);
+	const buildCache = opts.geometryBuildCache ?? createGeometryBuildCache();
+	const geometryResolver = (key: string) => definitions[key];
 
 	interface Entry {
 		node: NormalizedNode;
@@ -624,11 +591,17 @@ export function evaluateFrame(
 			if (!evaluation.active) continue;
 			const state = opStates.get(track.target) ?? emptyOpState();
 			state.reveal = evaluation.progress;
+			state.revealUnit = track.unit ?? 'word';
 			opStates.set(track.target, state);
 		} else if (kind === 'highlight') {
 			if (!evaluation.active) continue;
 			const state = opStates.get(track.target) ?? emptyOpState();
 			state.highlight = evaluation.progress;
+			opStates.set(track.target, state);
+		} else if (kind === 'morph') {
+			if (!target || !evaluation.active) continue;
+			const state = opStates.get(track.target) ?? emptyOpState();
+			state.morph = { to: track.to, progress: evaluation.progress };
 			opStates.set(track.target, state);
 		} else if (kind === 'camera.focus') {
 			if (!evaluation.active && !evaluation.held) continue;
@@ -637,8 +610,8 @@ export function evaluateFrame(
 				target: track.target,
 				start: track.start,
 				end: track.end,
-				padding: (track as unknown as { padding?: number }).padding ?? 1,
-				instant: (track as unknown as { instant?: boolean }).instant === true,
+				padding: track.padding ?? 1,
+				instant: track.instant === true,
 				order: track.order,
 				progress: evaluation.active ? evaluation.progress : 1,
 				active: true
@@ -747,6 +720,7 @@ export function evaluateFrame(
 			order: entry.order,
 			...(ops?.draw !== undefined ? { drawProgress: Math.max(0, Math.min(1, ops.draw)) } : {}),
 			...(ops?.reveal !== undefined ? { reveal: Math.max(0, Math.min(1, ops.reveal)) } : {}),
+			...(ops?.reveal !== undefined && ops.revealUnit !== undefined ? { revealUnit: ops.revealUnit } : {}),
 			...(ops?.highlight !== undefined ? { highlight: Math.max(0, Math.min(1, ops.highlight)) } : {}),
 			...extra
 		};
@@ -823,7 +797,31 @@ export function evaluateFrame(
 				...material,
 				line: line ? material.line ?? { width: 1, dashed: false, dashSize: 0.05, gapSize: 0.02 } : material.line
 			};
-			items.push({ ...base, material: resolvedMaterial, geometry });
+			let morph: RenderItem['morph'];
+			if (ops?.morph) {
+				const targetSpec = resolveMorphTarget(
+					ops.morph.to,
+					authored.map((item) => ({ node: item.node })),
+					definitions
+				);
+				if (targetSpec) {
+					const compatibility = checkMorphCompatibility(
+						geometry,
+						targetSpec,
+						definitions,
+						buildOptions,
+						buildCache
+					);
+					if (compatibility.ok) {
+						morph = {
+							from: geometry,
+							to: targetSpec,
+							progress: Math.max(0, Math.min(1, ops.morph.progress))
+						};
+					}
+				}
+			}
+			items.push({ ...base, material: resolvedMaterial, geometry, ...(morph ? { morph } : {}) });
 			return;
 		}
 
@@ -882,6 +880,91 @@ export function evaluateFrame(
 		}
 	}
 
+	// World-space bounds of a node subtree (geometry, instances and text),
+	// used by camera.focus. Overlapping items widen the box.
+	const subtreeBounds = (targetId: string): { min: Vec3; max: Vec3 } | null => {
+		const subtree = new Set<string>();
+		for (let i = 0; i < authored.length; i++) {
+			let cursor = i;
+			let inside = false;
+			while (cursor >= 0) {
+				if (authored[cursor]!.node.id === targetId) {
+					inside = true;
+					break;
+				}
+				cursor = authored[cursor]!.parentIndex;
+			}
+			if (inside) subtree.add(authored[i]!.node.id);
+		}
+		if (subtree.size === 0) return null;
+		const min: Vec3 = [Infinity, Infinity, Infinity];
+		const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+		const addPoint = (x: number, y: number, z: number, m: ArrayLike<number>): void => {
+			const wx = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;
+			const wy = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
+			const wz = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
+			if (!Number.isFinite(wx) || !Number.isFinite(wy) || !Number.isFinite(wz)) return;
+			if (wx < min[0]) min[0] = wx;
+			if (wy < min[1]) min[1] = wy;
+			if (wz < min[2]) min[2] = wz;
+			if (wx > max[0]) max[0] = wx;
+			if (wy > max[1]) max[1] = wy;
+			if (wz > max[2]) max[2] = wz;
+		};
+		const addBox = (bMin: Vec3, bMax: Vec3, m: ArrayLike<number>): void => {
+			for (let c = 0; c < 8; c++) {
+				addPoint(
+					c & 1 ? bMax[0] : bMin[0],
+					c & 2 ? bMax[1] : bMin[1],
+					c & 4 ? bMax[2] : bMin[2],
+					m
+				);
+			}
+		};
+		for (const item of items) {
+			if (!subtree.has(item.nodeId) || item.space === 'screen') continue;
+			if (item.text) {
+				const placement = item.text;
+				const halfW = Math.max(0.2, placement.glyphCount * 0.3) * placement.typography.size;
+				const halfH = placement.typography.size * 0.6;
+				addBox([-halfW, -halfH, 0], [halfW, halfH, 0], item.world);
+				continue;
+			}
+			const spec = item.morph?.from ?? item.geometry;
+			if (!spec) continue;
+			const built = buildGeometrySpecCached(spec, geometryResolver, buildOptions, buildCache);
+			if (!built) continue;
+			if (built.kind === 'line') {
+				const points = built.data.points;
+				const lineMin: Vec3 = [Infinity, Infinity, Infinity];
+				const lineMax: Vec3 = [-Infinity, -Infinity, -Infinity];
+				for (let i = 0; i + 2 < points.length; i += 3) {
+					for (let axis = 0; axis < 3; axis++) {
+						const value = points[i + axis]!;
+						if (value < lineMin[axis]!) lineMin[axis] = value;
+						if (value > lineMax[axis]!) lineMax[axis] = value;
+					}
+				}
+				if (Number.isFinite(lineMin[0])) addBox(lineMin, lineMax, item.world);
+				continue;
+			}
+			const bounds = built.data.bounds;
+			if (built.kind === 'instanced') {
+				for (let i = 0; i + 15 < built.matrices.length; i += 16) {
+					addBox(bounds.min, bounds.max, multiplyMatrices(item.world, built.matrices.subarray(i, i + 16)));
+				}
+			} else if (item.instances) {
+				for (let i = 0; i + 15 < item.instances.length; i += 16) {
+					addBox(bounds.min, bounds.max, multiplyMatrices(item.world, item.instances.subarray(i, i + 16)));
+				}
+			} else {
+				addBox(bounds.min, bounds.max, item.world);
+			}
+		}
+		if (!Number.isFinite(min[0]) || !Number.isFinite(max[0])) return null;
+		return { min, max };
+	};
+
 	// Camera: active camera node or default, then camera.focus tracks.
 	let camera: CameraState = cameraNode
 		? {
@@ -904,17 +987,45 @@ export function evaluateFrame(
 	if (focusTracks.length > 0) {
 		focusTracks.sort((a, b) => a.order - b.order);
 		const focus = focusTracks[focusTracks.length - 1]!;
-		const focusWorld = worlds.get(focus.target);
-		if (focusWorld) {
+		const bounds = subtreeBounds(focus.target);
+		if (bounds) {
 			const eased = focus.instant ? 1 : focus.progress;
-			const target: Vec3 = [...focusWorld.position] as Vec3;
-			const distance = 8 * Math.max(0.25, focus.padding);
+			const center: Vec3 = [
+				(bounds.min[0] + bounds.max[0]) / 2,
+				(bounds.min[1] + bounds.max[1]) / 2,
+				(bounds.min[2] + bounds.max[2]) / 2
+			];
+			const halfDiagonal = 0.5 * Math.hypot(
+				bounds.max[0] - bounds.min[0],
+				bounds.max[1] - bounds.min[1],
+				bounds.max[2] - bounds.min[2]
+			);
+			const radius = Math.max(0.01, halfDiagonal);
+			const padding = Math.max(0.05, focus.padding);
+			const fovRad = (camera.fov * Math.PI) / 180;
+			const distance = (radius / Math.max(0.05, Math.sin(fovRad / 2))) * padding;
+			// Keep the current view direction from the camera to its target.
+			let dx = camera.position[0] - camera.target[0];
+			let dy = camera.position[1] - camera.target[1];
+			let dz = camera.position[2] - camera.target[2];
+			let length = Math.hypot(dx, dy, dz);
+			if (!(length > 1e-6)) {
+				dx = 0;
+				dy = 0.35;
+				dz = 1;
+				length = Math.hypot(dx, dy, dz);
+			}
+			const endPos: Vec3 = [
+				center[0] + (dx / length) * distance,
+				center[1] + (dy / length) * distance,
+				center[2] + (dz / length) * distance
+			];
 			const startPos: Vec3 = [...camera.position] as Vec3;
-			const endPos: Vec3 = [target[0], target[1], target[2] + distance];
+			const startTarget: Vec3 = [...camera.target] as Vec3;
 			const lerp = (a: number, b: number): number => a + (b - a) * eased;
 			camera = {
 				...camera,
-				target: [lerp(camera.target[0], target[0]), lerp(camera.target[1], target[1]), lerp(camera.target[2], target[2])],
+				target: [lerp(startTarget[0], center[0]), lerp(startTarget[1], center[1]), lerp(startTarget[2], center[2])],
 				position: [lerp(startPos[0], endPos[0]), lerp(startPos[1], endPos[1]), lerp(startPos[2], endPos[2])]
 			};
 		}

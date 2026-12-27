@@ -25,7 +25,7 @@ import { OverlayRenderer, type OverlaySize, type OverlayStats } from '../overlay
 import { buildTextMeshGeometry, toThreeGeometry } from './geometryBridge.ts';
 import { createMeshMaterial, updateMeshMaterial } from './materials.ts';
 
-type EntryKind = 'mesh' | 'line' | 'line2' | 'text' | 'instanced';
+type EntryKind = 'mesh' | 'line' | 'line2' | 'text' | 'instanced' | 'morph';
 
 interface Entry {
 	kind: EntryKind;
@@ -38,6 +38,15 @@ interface Entry {
 	/** Local matrices for InstancedMesh (column-major, 16 per instance). */
 	matrices?: Float32Array;
 	instanceCount?: number;
+	/** Morph buffers for per-frame vertex interpolation (ANIM-006). */
+	morph?: {
+		fromPositions: Float32Array;
+		toPositions: Float32Array;
+		fromNormals: Float32Array;
+		toNormals: Float32Array;
+		position: THREE.BufferAttribute;
+		normal: THREE.BufferAttribute;
+	};
 }
 
 interface CachedGeometry {
@@ -213,10 +222,39 @@ export class SceneBinder {
 		let geometryKey = '';
 		let built: BuiltGeometry | null = null;
 		let matrices: Float32Array | undefined;
+		let morphSource: {
+			from: Float32Array;
+			to: Float32Array;
+			fromNormals: Float32Array;
+			toNormals: Float32Array;
+			indices: Uint32Array;
+		} | null = null;
 
 		if (item.text !== undefined) {
 			desiredKind = 'text';
 			geometryKey = `text:${item.text.text}:${item.text.dir}:${item.text.typography.size}:${item.text.typography.fontFamily}:${item.text.typography.weight}`;
+		} else if (item.morph !== undefined) {
+			const resolver: GeometryResolver | undefined = this.definitions
+				? (key: string) => this.definitions?.[key]
+				: undefined;
+			const fromBuilt = buildGeometrySpecCached(item.morph.from, resolver, this.buildOptions, this.geometryBuildCache);
+			const toBuilt = buildGeometrySpecCached(item.morph.to, resolver, this.buildOptions, this.geometryBuildCache);
+			if (!fromBuilt || !toBuilt || fromBuilt.kind !== 'mesh' || toBuilt.kind !== 'mesh') return;
+			if (
+				fromBuilt.data.positions.length !== toBuilt.data.positions.length ||
+				fromBuilt.data.indices.length !== toBuilt.data.indices.length
+			) {
+				return;
+			}
+			desiredKind = 'morph';
+			geometryKey = `morph:${geometryHash(item.morph.from)}:${geometryHash(item.morph.to)}`;
+			morphSource = {
+				from: fromBuilt.data.positions,
+				to: toBuilt.data.positions,
+				fromNormals: fromBuilt.data.normals,
+				toNormals: toBuilt.data.normals,
+				indices: fromBuilt.data.indices
+			};
 		} else if (item.geometry !== undefined) {
 			const resolver: GeometryResolver | undefined = this.definitions
 				? (key: string) => this.definitions?.[key]
@@ -258,6 +296,30 @@ export class SceneBinder {
 				const material = createMeshMaterial({ ...item.material, unlit: true }, item.opacity);
 				const mesh = new THREE.Mesh(geometry, material);
 				entry = { kind: 'text', object: mesh, geometry, material, geometryKey };
+			} else if (desiredKind === 'morph' && morphSource) {
+				const position = new THREE.BufferAttribute(new Float32Array(morphSource.from), 3);
+				const normal = new THREE.BufferAttribute(new Float32Array(morphSource.fromNormals), 3);
+				const geometry = new THREE.BufferGeometry();
+				geometry.setAttribute('position', position);
+				geometry.setAttribute('normal', normal);
+				geometry.setIndex(new THREE.BufferAttribute(morphSource.indices, 1));
+				const material = createMeshMaterial(item.material, item.opacity);
+				const mesh = new THREE.Mesh(geometry, material);
+				entry = {
+					kind: 'morph',
+					object: mesh,
+					geometry,
+					material,
+					geometryKey,
+					morph: {
+						fromPositions: morphSource.from,
+						toPositions: morphSource.to,
+						fromNormals: morphSource.fromNormals,
+						toNormals: morphSource.toNormals,
+						position,
+						normal
+					}
+				};
 			} else if (built) {
 				if (desiredKind === 'instanced' && matrices) {
 					const geometry = this.acquireGeometry(geometryKey, () => toThreeGeometry(built));
@@ -355,10 +417,32 @@ export class SceneBinder {
 		object.visible = item.visible && item.opacity > 0;
 		object.renderOrder = item.order;
 
-		if (entry.kind === 'mesh' || entry.kind === 'text' || entry.kind === 'instanced') {
+		if (entry.kind === 'mesh' || entry.kind === 'text' || entry.kind === 'instanced' || entry.kind === 'morph') {
 			updateMeshMaterial(entry.material as THREE.MeshBasicMaterial | THREE.MeshStandardMaterial, item.material, item.opacity);
 			if (item.highlight !== undefined && item.highlight > 0) {
 				(entry.material as THREE.MeshBasicMaterial).color.lerp(WHITE, Math.min(1, item.highlight) * 0.4);
+			}
+			if (entry.kind === 'morph' && entry.morph && item.morph) {
+				const progress = Math.max(0, Math.min(1, item.morph.progress));
+				const buffers = entry.morph;
+				const positions = buffers.position.array as Float32Array;
+				const normals = buffers.normal.array as Float32Array;
+				for (let i = 0; i < positions.length; i++) {
+					positions[i] = buffers.fromPositions[i]! + (buffers.toPositions[i]! - buffers.fromPositions[i]!) * progress;
+				}
+				for (let i = 0; i < normals.length; i++) {
+					const nx = buffers.fromNormals[i]! + (buffers.toNormals[i]! - buffers.fromNormals[i]!) * progress;
+					normals[i] = nx;
+				}
+				for (let i = 0; i + 2 < normals.length; i += 3) {
+					const length = Math.hypot(normals[i]!, normals[i + 1]!, normals[i + 2]!) || 1;
+					normals[i] = normals[i]! / length;
+					normals[i + 1] = normals[i + 1]! / length;
+					normals[i + 2] = normals[i + 2]! / length;
+				}
+				buffers.position.needsUpdate = true;
+				buffers.normal.needsUpdate = true;
+				entry.geometry.computeBoundingSphere();
 			}
 			if (entry.kind === 'instanced') {
 				const mesh = object as THREE.InstancedMesh;
@@ -408,6 +492,8 @@ export class SceneBinder {
 	private removeEntry(entry: Entry): void {
 		this.scene.remove(entry.object);
 		this.releaseGeometry(entry.geometryKey);
+		// Morph geometries are owned by their entry, not by the shared cache.
+		if (entry.kind === 'morph') entry.geometry.dispose();
 		entry.material.dispose();
 	}
 

@@ -47,3 +47,22 @@ measure('createSceneRuntime + first frame (cold)', 20, () => {
 const frameBudget = 1000 / 30;
 console.log(`\ncompile avg ${compileAvg.toFixed(3)} ms, evaluate avg ${evaluateAvg.toFixed(3)} ms, frame budget @30fps ${frameBudget.toFixed(1)} ms`);
 console.log(evaluateAvg < frameBudget ? 'OK: evaluate fits in one frame budget.' : 'WARN: evaluate is over one frame budget.');
+
+// PERF-002: profiling pass over one full playback sweep. Reports frame time
+// (avg and p95) plus geometry cache and build cache hit counters. Prime the
+// shared build cache through geometry diagnostics, as the studio does.
+runtime.geometryDiagnostics(1.2, undefined, { contentLocale: 'en' });
+const frameTimes: number[] = [];
+for (let i = 0; i < 120; i++) {
+	frameTimes.push(runtime.profile((i / 119) * duration, undefined, { contentLocale: 'en' }).evaluateMs);
+}
+frameTimes.sort((a, b) => a - b);
+const avgMs = frameTimes.reduce((sum, value) => sum + value, 0) / frameTimes.length;
+const p95Ms = frameTimes[Math.min(frameTimes.length - 1, Math.floor(frameTimes.length * 0.95))]!;
+const profile = runtime.profile(1.2, undefined, { contentLocale: 'en' });
+console.log(
+	`\nprofile: frame avg ${avgMs.toFixed(3)} ms, p95 ${p95Ms.toFixed(3)} ms` +
+		`\ngeometry build cache: ${profile.geometryBuild.entries} entries, ${profile.geometryBuild.hits} hits, ${profile.geometryBuild.misses} misses` +
+		`\ngeometry diagnostics cache: ${profile.geometryDiagnostics.entries} entries` +
+		`\nframe items ${profile.items}, glyphs ${profile.glyphs}, instances ${profile.instances}`
+);
