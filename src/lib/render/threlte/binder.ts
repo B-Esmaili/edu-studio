@@ -22,10 +22,10 @@ import { createGeometryBuildOptions } from '../../core/scene/geometryEval.ts';
 import type { BuildGeometryOptions } from '../../core/geometry/primitives.ts';
 import { LayoutCache } from '../../core/text/cache.ts';
 import { OverlayRenderer, type OverlaySize, type OverlayStats } from '../overlay/overlayRenderer.ts';
-import { buildTextMeshGeometry, toThreeGeometry } from './geometryBridge.ts';
+import { buildMathMeshGeometry, buildTextMeshGeometry, toThreeGeometry } from './geometryBridge.ts';
 import { createMeshMaterial, updateMeshMaterial } from './materials.ts';
 
-type EntryKind = 'mesh' | 'line' | 'line2' | 'text' | 'instanced' | 'morph';
+type EntryKind = 'mesh' | 'line' | 'line2' | 'text' | 'math' | 'instanced' | 'morph';
 
 interface Entry {
 	kind: EntryKind;
@@ -186,7 +186,7 @@ export class SceneBinder {
 		const seen = new Set<string>();
 
 		for (const item of state.items) {
-			if (item.space === 'screen' && item.text !== undefined) continue;
+			if (item.space === 'screen' && (item.text !== undefined || item.math !== undefined || item.leader !== undefined)) continue;
 			seen.add(item.key);
 			this.applyItem(item);
 		}
@@ -233,6 +233,9 @@ export class SceneBinder {
 		if (item.text !== undefined) {
 			desiredKind = 'text';
 			geometryKey = `text:${item.text.text}:${item.text.dir}:${item.text.typography.size}:${item.text.typography.fontFamily}:${item.text.typography.weight}`;
+		} else if (item.math !== undefined) {
+			desiredKind = 'math';
+			geometryKey = `math:${item.math.source.tex}:${item.math.source.fallback ?? ''}:${item.math.size}:${item.math.fontFamily}:${item.math.weight}:${item.math.lang}`;
 		} else if (item.morph !== undefined) {
 			const resolver: GeometryResolver | undefined = this.definitions
 				? (key: string) => this.definitions?.[key]
@@ -296,6 +299,14 @@ export class SceneBinder {
 				const material = createMeshMaterial({ ...item.material, unlit: true }, item.opacity);
 				const mesh = new THREE.Mesh(geometry, material);
 				entry = { kind: 'text', object: mesh, geometry, material, geometryKey };
+			} else if (desiredKind === 'math' && item.math) {
+				const layout = this.overlay.mathFor(item.math);
+				const geometry = this.acquireGeometry(geometryKey, () =>
+					buildMathMeshGeometry(this.fonts, layout, { size: item.math!.size })
+				);
+				const material = createMeshMaterial({ ...item.material, unlit: true }, item.opacity);
+				const mesh = new THREE.Mesh(geometry, material);
+				entry = { kind: 'math', object: mesh, geometry, material, geometryKey };
 			} else if (desiredKind === 'morph' && morphSource) {
 				const position = new THREE.BufferAttribute(new Float32Array(morphSource.from), 3);
 				const normal = new THREE.BufferAttribute(new Float32Array(morphSource.fromNormals), 3);
@@ -417,7 +428,7 @@ export class SceneBinder {
 		object.visible = item.visible && item.opacity > 0;
 		object.renderOrder = item.order;
 
-		if (entry.kind === 'mesh' || entry.kind === 'text' || entry.kind === 'instanced' || entry.kind === 'morph') {
+		if (entry.kind === 'mesh' || entry.kind === 'text' || entry.kind === 'math' || entry.kind === 'instanced' || entry.kind === 'morph') {
 			updateMeshMaterial(entry.material as THREE.MeshBasicMaterial | THREE.MeshStandardMaterial, item.material, item.opacity);
 			if (item.highlight !== undefined && item.highlight > 0) {
 				(entry.material as THREE.MeshBasicMaterial).color.lerp(WHITE, Math.min(1, item.highlight) * 0.4);

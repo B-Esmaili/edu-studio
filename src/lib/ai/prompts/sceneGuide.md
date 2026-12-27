@@ -1,4 +1,4 @@
-<!-- Prompt: sceneGuide. Version: 3. Change with an eval run. -->
+<!-- Prompt: sceneGuide. Version: 4. Change with an eval run. -->
 
 # Scene guide
 
@@ -42,6 +42,16 @@ A node is one object with these fields (extra fields fail validation):
 - `material`: `{ color, opacity, unlit, metalness, roughness, emissive, side }`.
 - `space`: `"world"` (default) or `"screen"` (2D overlay). `box` on a screen node sets the anchor box.
 - `visible`, `opacity`, `children`, `meta`.
+
+## Math and presentation
+
+- `core.math`: props `tex` (TeX subset: letters, digits, operators, `^`, `_`, `{...}`, `\\frac{a}{b}`, `\\sqrt{x}`, `\\text{...}`, Greek letters like `\\alpha`, `\\theta`, symbols like `\\pm`, `\\times`, `\\le`, `\\infty`), `fallback` (plain linear text used when TeX is outside the subset), `typography` (`size`, `weight`, `fontFamily`, `align`), `box` (`anchor` for screen). Use `space: "screen"` for overlay equations, default world space for a 3D mesh.
+- `core.label`: props `text` (string or `{ localized: { en: { text }, fa: { text } } }`), `typography`, `point` (node-space anchor), `offset` (`[x, y]` screen px; x follows text direction), `leader` (boolean), `target` (node id to follow). The label is drawn on the overlay at the projected world point.
+- `core.caption`: screen narration at the bottom, wrapping, centered by default. Props `text`, `typography`, `box`.
+- `core.callout`: boxed screen note with optional connector to a `target` node or `targetPoint`. Props `text`, `typography`, `anchor` (`[u, v]` in 0..1), `padding`, `target`, `targetPoint`, `leader`.
+- `core.measure`: dimension line with ticks and a localized value. Props `from` `[x, y]`, `to` `[x, y]`, `value`, `unit`, `label`, `decimals`, `tick`, `offset`, `typography`. Values use Persian digits in `fa` when the document digits are native.
+- `core.legend`: props `items` (`[{ label, color }]`), `typography`, `anchor`, `rowGap`. In `fa` the rows align right.
+- Text in `core.text`, captions, labels, callouts and legends can use `{ "localized": { "en": { "text": "..." }, "fa": { "text": "..." } } }`. Use `reveal` with `unit: "word"` or `"grapheme"` for typed text; Persian joining stays correct.
 
 ## Patch format (apply_patch)
 

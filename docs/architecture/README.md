@@ -1846,7 +1846,7 @@ Both backends produce this same type, so text layout, animation, canvas drawing 
 
 1. **MVP (before MATH-001):** simple formulas use **C subset** through the text engine with a math-capable font (Vazirmatn covers `= ± √ ² − / ( )` and Latin letters; otherwise a fallback math font is registered). Example: `x = (-b ± √(b² − 4ac)) / 2a` linear form, vector norm bars, subscripts for `proj_b a` via `math.proj` semantic helper if needed.
 2. **After MATH-001:** pick B or C for full structures (fraction, root, matrix), or both: C for constructs that must animate part-by-part, B as coverage fallback for any TeX that C cannot parse. Both emit `MathLayout`, so the choice is reversible per node (`backend: "auto"`).
-3. **3D math:** `MathLayout` → canvas texture (rendered at 2× scale, cached) for complex layouts; simple glyph runs → glyph mesh. Text in 3D math uses the same shaped glyphs, never troika.
+3. **3D math:** `MathLayout` → canvas texture (rendered at 2× scale, cached) for complex layouts; simple glyph runs → glyph mesh. Text in 3D math uses the same shaped glyphs, never troika. **Decision (ADR-016, Phase 6):** the MVP uses option C (own typesetter subset, `backend: "own"`); glyphs and rule bars build the 3D mesh. MathJax SVG remains a future coverage backend behind the same `MathLayout`.
 4. **Math fonts:** option C registers a math font asset (STIX Two Math or similar with Latin Math and symbols, OFL). Option B uses embedded SVG paths (no font asset). Font coverage is checked by the backend.
 5. **No CAS in the platform.** The AI emits TeX source or structured numbers. The system never parses arbitrary TeX into semantic algebra or solves equations.
 

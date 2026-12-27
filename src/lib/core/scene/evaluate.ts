@@ -25,6 +25,8 @@ import type { ModuleRegistry } from '../module/sdk.ts';
 import type {
 	CameraState,
 	FrameState,
+	LeaderLine,
+	MathPlacement,
 	RenderItem,
 	ResolvedLight,
 	ResolvedMaterial,
@@ -407,6 +409,54 @@ function resolveMaterial(values: MutableNodeValues): ResolvedMaterial {
 	};
 }
 
+/** Project a world point to screen pixels; null when behind the camera. */
+function projectPoint(
+	camera: CameraState,
+	width: number,
+	height: number,
+	point: Vec3
+): [number, number] | null {
+	const fx = camera.target[0] - camera.position[0];
+	const fy = camera.target[1] - camera.position[1];
+	const fz = camera.target[2] - camera.position[2];
+	const fLen = Math.hypot(fx, fy, fz);
+	if (!(fLen > 1e-9)) return null;
+	const f: Vec3 = [fx / fLen, fy / fLen, fz / fLen];
+	const rx = f[1] * camera.up[2] - f[2] * camera.up[1];
+	const ry = f[2] * camera.up[0] - f[0] * camera.up[2];
+	const rz = f[0] * camera.up[1] - f[1] * camera.up[0];
+	const rLen = Math.hypot(rx, ry, rz);
+	if (!(rLen > 1e-9)) return null;
+	const right: Vec3 = [rx / rLen, ry / rLen, rz / rLen];
+	const up: Vec3 = [
+		right[1] * f[2] - right[2] * f[1],
+		right[2] * f[0] - right[0] * f[2],
+		right[0] * f[1] - right[1] * f[0]
+	];
+	const vx = point[0] - camera.position[0];
+	const vy = point[1] - camera.position[1];
+	const vz = point[2] - camera.position[2];
+	const xv = vx * right[0] + vy * right[1] + vz * right[2];
+	const yv = vx * up[0] + vy * up[1] + vz * up[2];
+	const zv = vx * f[0] + vy * f[1] + vz * f[2];
+	if (!(zv > 1e-6)) return null;
+	const zoom = camera.zoom > 0 ? camera.zoom : 1;
+	const tan = Math.tan((camera.fov * Math.PI) / 360) / zoom;
+	if (!(tan > 1e-9)) return null;
+	const aspect = height > 0 ? width / height : 1;
+	const ndcX = xv / (zv * tan * aspect);
+	const ndcY = yv / (zv * tan);
+	return [(ndcX * 0.5 + 0.5) * width, (1 - (ndcY * 0.5 + 0.5)) * height];
+}
+
+function transformPoint(matrix: Float32Array, point: Vec3): Vec3 {
+	return [
+		matrix[0]! * point[0] + matrix[4]! * point[1] + matrix[8]! * point[2] + matrix[12]!,
+		matrix[1]! * point[0] + matrix[5]! * point[1] + matrix[9]! * point[2] + matrix[13]!,
+		matrix[2]! * point[0] + matrix[6]! * point[1] + matrix[10]! * point[2] + matrix[14]!
+	];
+}
+
 function resolveTextPlacement(
 	values: MutableNodeValues,
 	space: Space,
@@ -653,6 +703,15 @@ export function evaluateFrame(
 	const lights: ResolvedLight[] = [];
 	let glyphs = 0;
 	let instances = 0;
+	interface PendingScreen {
+		kind: 'label' | 'callout' | 'legend';
+		nodeId: string;
+		key: string;
+		base: RenderItem;
+		values: MutableNodeValues;
+		matrix: Float32Array;
+	}
+	const pendingScreens: PendingScreen[] = [];
 
 	const pushItem = (
 		entry: Entry,
@@ -689,7 +748,7 @@ export function evaluateFrame(
 			});
 			return;
 		}
-		if (type === 'core.group' || type === 'core.math') return;
+		if (type === 'core.group') return;
 
 		const material = resolveMaterial(nodeValues);
 		const ops = opStates.get(nodeId);
@@ -724,6 +783,54 @@ export function evaluateFrame(
 			...(ops?.highlight !== undefined ? { highlight: Math.max(0, Math.min(1, ops.highlight)) } : {}),
 			...extra
 		};
+
+		if (type === 'core.math') {
+			const props = nodeValues.props;
+			const tex = asString(props.tex, '');
+			if (tex.length === 0) return;
+			const display = props.display !== false;
+			const typo = isRecord(props.typography) ? props.typography : {};
+			const space = entry.node.space as Space;
+			const align =
+				typo.align === 'start' || typo.align === 'end'
+					? typo.align
+					: display
+						? 'center'
+						: (typo.align === 'center' ? 'center' : 'start');
+			const rawBox = isRecord(props.box) ? props.box : {};
+			const anchor: [number, number] = Array.isArray(rawBox.anchor)
+				? [asNumber(rawBox.anchor[0], 0.5), asNumber(rawBox.anchor[1], 0.5)]
+				: [0.5, 0.5];
+			const placement: MathPlacement = {
+				source: {
+					tex,
+					display,
+					...(typeof props.fallback === 'string' && props.fallback.length > 0
+						? { fallback: props.fallback }
+						: {})
+				},
+				size: Math.max(0.0001, asNumber(typo.size, space === 'screen' ? 32 : 0.6)),
+				align,
+				fontFamily: asString(typo.fontFamily, DEFAULT_FONT_FAMILY),
+				weight: asNumber(typo.weight, 400),
+				lang: typeof typo.lang === 'string' && typo.lang.length > 0 ? typo.lang : contentLocale,
+				...(space === 'screen' ? { anchor } : {})
+			};
+			items.push({ ...base, math: placement });
+			return;
+		}
+
+		if (type === 'core.label' || type === 'core.callout' || type === 'core.legend') {
+			pendingScreens.push({
+				kind: type === 'core.label' ? 'label' : type === 'core.callout' ? 'callout' : 'legend',
+				nodeId,
+				key,
+				base: { ...base, space: 'screen' },
+				values: nodeValues,
+				matrix: base.world
+			});
+			return;
+		}
 
 		if (type === 'core.text') {
 			const text = resolveTextPlacement(nodeValues, entry.node.space as Space, contentLocale, compiled.defaultLocale);
@@ -1028,6 +1135,157 @@ export function evaluateFrame(
 				target: [lerp(startTarget[0], center[0]), lerp(startTarget[1], center[1]), lerp(startTarget[2], center[2])],
 				position: [lerp(startPos[0], endPos[0]), lerp(startPos[1], endPos[1]), lerp(startPos[2], endPos[2])]
 			};
+		}
+	}
+
+	// World-anchored labels, callouts and legends (RENDER-009): projected after
+	// the final camera (including camera.focus) is known.
+	if (pendingScreens.length > 0) {
+		const stageWidth = Math.max(1, compiled.settings.width);
+		const stageHeight = Math.max(1, compiled.settings.height);
+		const projectWorld = (point: Vec3, matrix?: Float32Array): [number, number] | null => {
+			const world = matrix ? transformPoint(matrix, point) : point;
+			return projectPoint(camera, stageWidth, stageHeight, world);
+		};
+		const targetWorld = (target: unknown, matrix: Float32Array, local?: Vec3): Vec3 => {
+			if (local) return transformPoint(matrix, local);
+			if (typeof target === 'string') {
+				const nodeWorld = worlds.get(target);
+				if (nodeWorld) return nodeWorld.position;
+			}
+			return transformPoint(matrix, [0, 0, 0]);
+		};
+		for (const pending of pendingScreens) {
+			const props = pending.values.props;
+			if (pending.kind === 'label') {
+				const pointLocal = asVec3(props.point, [0, 0, 0]);
+				const hasPoint = Array.isArray(props.point);
+				const pointWorld = hasPoint
+					? transformPoint(pending.matrix, pointLocal)
+					: targetWorld(props.target, pending.matrix);
+				const projected = projectWorld(pointWorld);
+				if (!projected) continue;
+				const placement = resolveTextPlacement(pending.values, 'screen', contentLocale, compiled.defaultLocale);
+				if (!placement) continue;
+				const rawTypo = isRecord(props.typography) ? props.typography : {};
+				if (typeof rawTypo.size !== 'number') placement.typography.size = 16;
+				const offsetRaw = props.offset;
+				const offset: [number, number] =
+					Array.isArray(offsetRaw) && offsetRaw.length === 2
+						? [asNumber(offsetRaw[0], 0), asNumber(offsetRaw[1], -24)]
+						: [0, -24];
+				const dx = (placement.dir === 'rtl' ? -1 : 1) * offset[0];
+				const nx = (projected[0] + dx) / stageWidth;
+				const ny = (projected[1] + offset[1]) / stageHeight;
+				const box = placement.box;
+				placement.box = {
+					...box,
+					anchor: [nx, ny],
+					anchorX: box.anchorX ?? 'center',
+					anchorY: box.anchorY ?? 'middle'
+				};
+				const leader: LeaderLine | undefined = props.leader === true
+					? {
+							x1: projected[0] / stageWidth,
+							y1: projected[1] / stageHeight,
+							x2: nx,
+							y2: ny,
+							color: pending.base.material.color,
+							width: 1.5
+						}
+					: undefined;
+				glyphs += placement.glyphCount;
+				items.push({ ...pending.base, text: placement, ...(leader ? { leader } : {}) });
+				continue;
+			}
+			if (pending.kind === 'callout') {
+				const tempValues: MutableNodeValues = {
+					...pending.values,
+					props: { ...props, box: {} }
+				};
+				const placement = resolveTextPlacement(tempValues, 'screen', contentLocale, compiled.defaultLocale);
+				if (!placement) continue;
+				const rawTypo = isRecord(props.typography) ? props.typography : {};
+				if (typeof rawTypo.size !== 'number') placement.typography.size = 18;
+				const anchor: [number, number] = Array.isArray(props.anchor)
+					? [asNumber(props.anchor[0], 0.78), asNumber(props.anchor[1], 0.28)]
+					: [0.78, 0.28];
+				placement.box = {
+					...placement.box,
+					anchor,
+					anchorX: placement.box.anchorX ?? 'center',
+					anchorY: placement.box.anchorY ?? 'middle'
+				};
+				let leader: LeaderLine | undefined;
+				const hasTarget = props.target !== undefined || props.targetPoint !== undefined;
+				if (hasTarget || props.leader === true) {
+					const targetPoint = Array.isArray(props.targetPoint)
+						? transformPoint(pending.matrix, asVec3(props.targetPoint, [0, 0, 0]))
+						: targetWorld(props.target, pending.matrix);
+					const projected = projectWorld(targetPoint);
+					if (projected) {
+						leader = {
+							x1: projected[0] / stageWidth,
+							y1: projected[1] / stageHeight,
+							x2: anchor[0],
+							y2: anchor[1],
+							color: pending.base.material.color,
+							width: 1.5
+						};
+					}
+				}
+				const panel = {
+					padding: Math.max(0, asNumber(props.padding, 14)),
+					color: pending.base.material.color,
+					fill: 'rgba(15, 23, 42, 0.86)'
+				};
+				glyphs += placement.glyphCount;
+				items.push({
+					...pending.base,
+					text: placement,
+					panel,
+					...(leader ? { leader } : {})
+				});
+				continue;
+			}
+			// Legend rows with color swatches.
+			const rawItems = Array.isArray(props.items) ? props.items : [];
+			if (rawItems.length === 0) continue;
+			const typo = isRecord(props.typography) ? props.typography : {};
+			const size = typeof typo.size === 'number' && typo.size > 0 ? typo.size : 16;
+			const anchor: [number, number] = Array.isArray(props.anchor)
+				? [asNumber(props.anchor[0], 0.92), asNumber(props.anchor[1], 0.1)]
+				: [0.92, 0.1];
+			const rowGap = Math.max(0, asNumber(props.rowGap, 0.35));
+			let rowCursor = anchor[1];
+			rawItems.forEach((rawItem, index) => {
+				if (!isRecord(rawItem) || rawItem.label === undefined) return;
+				const tempValues: MutableNodeValues = {
+					...pending.values,
+					props: {
+						text: rawItem.label,
+						typography: { ...typo, size },
+						box: { anchor: [anchor[0], rowCursor] }
+					}
+				};
+				const placement = resolveTextPlacement(tempValues, 'screen', contentLocale, compiled.defaultLocale);
+				if (!placement) return;
+				const box = placement.box;
+				placement.box = {
+					...box,
+					anchor: [anchor[0], rowCursor],
+					anchorX: box.anchorX ?? (placement.dir === 'rtl' ? 'end' : 'start'),
+					anchorY: box.anchorY ?? 'top'
+				};
+				rowCursor += (size * (placement.typography.lineHeight + rowGap)) / stageHeight;
+				glyphs += placement.glyphCount;
+				items.push({
+					...pending.base,
+					key: `${pending.key}/row-${index}`,
+					text: placement,
+					swatch: asString(rawItem.color, '#ffffff')
+				});
+			});
 		}
 	}
 

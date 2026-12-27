@@ -369,4 +369,149 @@ test.describe('studio scene rendering', () => {
 		expect(golden.ok, JSON.stringify(golden)).toBe(true);
 		expect(errors).toEqual([]);
 	});
+
+	test('renders the Phase 6 Persian gallery (math, label, caption, callout, measure, legend, reveal)', async ({
+		page
+	}) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await waitForStudio(page);
+
+		const fa = (text: string) => ({ localized: { en: { text }, fa: { text } } });
+		const scene = {
+			format: 'edu-scene',
+			irVersion: 1,
+			id: '4d3eac6f-7a5b-4d2f-8c21-2f3e4d5c6b7a',
+			revision: 1,
+			defaultLocale: 'fa',
+			meta: { title: { localized: { en: { text: 'Phase 6 gallery' }, fa: { text: 'گالری مرحله ۶' } } } },
+			modules: [{ id: 'core', range: '^1.0.0' }],
+			settings: { width: 1280, height: 720, fps: 30, background: '#0f172a', digits: 'native', contentLocale: 'fa' },
+			parameters: [],
+			definitions: {},
+			simulations: [],
+			timelineGroups: [],
+			interactions: [],
+			assets: [],
+			nodes: [
+				{
+					id: 'title',
+					type: 'core.text',
+					space: 'screen',
+					props: {
+						text: fa('Phase 6'),
+						typography: { size: 34, weight: 600 },
+						box: { anchor: [0.06, 0.08], anchorX: 'start' }
+					},
+					material: { color: '#f8fafc' }
+				},
+				{
+					id: 'ball',
+					type: 'primitive.box',
+					props: { size: [1.2, 1.2, 1.2] },
+					transform: { position: [0, 0.3, 0], rotation: [0.2, 0.5, 0] },
+					material: { color: '#60a5fa', unlit: false, roughness: 0.4 }
+				},
+				{
+					id: 'label',
+					type: 'core.label',
+					props: { text: fa('مکعب'), target: 'ball', offset: [100, -78], leader: true, typography: { size: 22, weight: 600 } },
+					material: { color: '#facc15' }
+				},
+				{
+					id: 'eq',
+					type: 'core.math',
+					space: 'screen',
+					props: { tex: 'x^2 + \\frac{a}{b} = \\sqrt{c}', box: { anchor: [0.5, 0.18] }, typography: { size: 34, lang: 'fa' } },
+					material: { color: '#e2e8f0' }
+				},
+				{
+					id: 'eq3d',
+					type: 'core.math',
+					props: { tex: 'E = mc^2', typography: { size: 0.34, lang: 'fa' } },
+					transform: { position: [-2.7, -1.5, 0] },
+					material: { color: '#34d399' }
+				},
+				{
+					id: 'cap',
+					type: 'core.caption',
+					props: { text: fa('معادله و شکل با جهت درست نمایش داده می‌شوند'), typography: { size: 22 } },
+					material: { color: '#cbd5e1' }
+				},
+				{
+					id: 'note',
+					type: 'core.callout',
+					props: { text: fa('مکعب آبی'), target: 'ball', anchor: [0.8, 0.3], padding: 14, typography: { size: 20 } },
+					material: { color: '#f472b6' }
+				},
+				{
+					id: 'm',
+					type: 'core.measure',
+					props: { from: [-1.4, -1.9], to: [1.4, -1.9], value: 2.8, unit: 'cm', decimals: 1, offset: 0.28 },
+					transform: { position: [0, 0, 0] },
+					material: { color: '#94a3b8' }
+				},
+				{
+					id: 'leg',
+					type: 'core.legend',
+					props: {
+						items: [
+							{ label: fa('طول'), color: '#60a5fa' },
+							{ label: fa('مساحت'), color: '#34d399' }
+						],
+						anchor: [0.94, 0.18]
+					},
+					material: { color: '#e2e8f0' }
+				}
+			],
+			animations: [
+				{ id: 'cap-reveal', target: 'cap', kind: 'reveal', unit: 'word', start: 0, duration: 2 }
+			]
+		};
+
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'phase6-gallery.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(scene), 'utf8')
+		});
+		await page.selectOption('select', 'fa');
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return keys.includes('eq') && keys.includes('eq3d') && keys.includes('label') && keys.includes('leg/row-0');
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+		const state = await getState(page, 1.2);
+		const keys = state.items.map((item) => item.key);
+		expect(keys).toEqual(
+			expect.arrayContaining([
+				'ball',
+				'eq',
+				'eq3d',
+				'label',
+				'cap/text',
+				'note',
+				'm/line',
+				'm/value',
+				'leg/row-0',
+				'leg/row-1'
+			])
+		);
+		expect(state.contentLocale).toBe('fa');
+
+		const png = await captureScene(page, 1.2);
+		const image = await decodePng(page, png);
+		expect(contentRatio(image)).toBeGreaterThan(0.02);
+		const overlayPng = await captureOverlay(page, 1.2);
+		const overlay = await decodePng(page, overlayPng);
+		expect(contentRatio(overlay, [0, 0, 0])).toBeGreaterThan(0.005);
+		const golden = await compareGolden(page, 'phase6-fa-t1.2', png);
+		expect(golden.ok, JSON.stringify(golden)).toBe(true);
+		expect(errors).toEqual([]);
+	});
 });

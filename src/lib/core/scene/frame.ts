@@ -1,7 +1,7 @@
 // FrameState: the fully resolved scene at one time (docs section 9.6).
 // Renderers read FrameState only; they never read the document or run animation math.
 
-import type { GeometrySpec, Space, TextDirection } from '../ir/types.ts';
+import type { GeometrySpec, MathSource, Space, TextDirection } from '../ir/types.ts';
 import type { TextBox, TextTypography } from './frameTypes.ts';
 
 export type { TextBox };
@@ -53,6 +53,37 @@ export interface TextPlacement {
 	glyphCount: number;
 }
 
+export interface MathPlacement {
+	source: MathSource;
+	/** Font size in local units (px for screen space, world units for 3D). */
+	size: number;
+	align: 'start' | 'center' | 'end';
+	fontFamily: string;
+	weight: number;
+	lang: string;
+	/** Screen-space anchor in normalized stage coordinates (default [0.5, 0.5]). */
+	anchor?: [number, number];
+	/** Reveal progress for part-level reveal (0..1). */
+	partReveal?: number;
+}
+
+export interface LeaderLine {
+	/** Endpoints in normalized stage coordinates (0..1). */
+	x1: number;
+	y1: number;
+	x2: number;
+	y2: number;
+	color: string;
+	width: number;
+}
+
+export interface PanelBox {
+	padding: number;
+	color: string;
+	fill: string;
+	height?: number;
+}
+
 export interface MorphState {
 	/** Source geometry spec (the node geometry). */
 	from: GeometrySpec;
@@ -77,6 +108,14 @@ export interface RenderItem {
 	/** Document order index. */
 	order: number;
 	text?: TextPlacement;
+	/** Math item (core.math): screen overlay or 3D mesh from MathLayout. */
+	math?: MathPlacement;
+	/** Screen-space leader line in output pixels (labels, callouts). */
+	leader?: LeaderLine;
+	/** Background panel behind a screen text item (callouts). */
+	panel?: PanelBox;
+	/** Colored swatch drawn at the logical start of a screen text item (legends). */
+	swatch?: string;
 	drawProgress?: number;
 	reveal?: number;
 	/** Reveal unit: word (default) or grapheme cluster. */

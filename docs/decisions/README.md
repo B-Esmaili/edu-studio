@@ -6,6 +6,7 @@ The main decision table (ADR-001 to ADR-014) is in `docs/architecture/README.md`
 |---|---|---|---|
 | Main table | Platform decisions (pipeline, purity, geometry, animation, text, math, i18n, AI, export, serialization, fonts, performance) | accepted | `docs/architecture/README.md` section 27 |
 | 015 | AI tool server file is `ai/tools/toolServer.ts` | accepted | `0015-ai-tool-server-file-name.md` |
+| 016 | Scene math uses the own MathLayout typesetter (MATH-001) | accepted | `0016-own-math-typesetter.md` |
 
 Rules:
 

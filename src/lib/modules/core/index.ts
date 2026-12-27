@@ -16,6 +16,7 @@ import {
 import { defineModule, type ModuleRegistry, type RegistryEnv } from '../../core/module/sdk.ts';
 import { createRegistry } from '../../core/module/registry.ts';
 import { createDemoDocument } from './example.ts';
+import { presentationDocs, presentationNodes } from './presentation.ts';
 
 const AnchorSchema = z.tuple([z.number(), z.number()]);
 
@@ -248,7 +249,8 @@ export function coreModule() {
 				tags: ['repeat', 'instances', 'grid'],
 				mvp: true,
 				schema: repeatSchema
-			}
+			},
+			...presentationNodes
 		],
 		expressions: [],
 		animations: [],
@@ -280,7 +282,8 @@ export function coreModule() {
 			'core.mesh':
 				'# core.mesh\nProps: geometry (GeometrySpec: primitive, curve, curve with as tube, tube, extrude with optional bevel, revolve, sweep, loft, merge, transform, instances, parametricSurface, parametric, points). Animation: `morph` changes to `to` (node id, geometry definition key or inline GeometrySpec) when both meshes have equal vertex counts, identical indices and matching kind (or equal segments for parametricSurface/curve); relative keys use `relative: true`.',
 			'core.repeat':
-				'# core.repeat\nProps: geometry, count (default 4), layout (line | grid | circle), step, columns (grid), radius (circle), transform { position, rotation, scale } with optional index in expressions.'
+				'# core.repeat\nProps: geometry, count (default 4), layout (line | grid | circle), step, columns (grid), radius (circle), transform { position, rotation, scale } with optional index in expressions.',
+			...presentationDocs
 		}
 	});
 }

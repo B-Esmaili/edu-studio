@@ -87,6 +87,8 @@ export interface TextLayoutData {
 	overflow: boolean;
 	maxLineWidth: number;
 	version: string;
+	/** Full logical source text (paragraphs joined, math placeholders kept). */
+	sourceText?: string;
 }
 
 /** One loaded font face with shaping and outline access. */

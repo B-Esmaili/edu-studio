@@ -197,10 +197,12 @@ export function layoutText(provider: FontProvider, input: TextLayoutInput): Text
 	let sourceBase = 0;
 	let lineIndex = 0;
 	let emptyParagraph = false;
+	let sourceText = '';
 
 	for (const segments of paragraphs) {
 		const prepared = prepareParagraph(segments);
 		const paragraphSource = prepared.sourceText;
+		sourceText += paragraphSource;
 		const toSource = (bidiIndex: number): number =>
 			prepared.toSource[Math.min(Math.max(bidiIndex, 0), Math.max(prepared.toSource.length - 1, 0))] ?? 0;
 
@@ -319,11 +321,8 @@ export function layoutText(provider: FontProvider, input: TextLayoutInput): Text
 	}
 
 	const height = lines.length * typo.lineHeight;
-	const fullSource = normalizedSegments
-		.map((segment) => (segment.kind === 'text' ? segment.text : ''))
-		.join('');
 	void emptyParagraph;
-	const { words, graphemes } = collectUnits(fullSource, typo.lang);
+	const { words, graphemes } = collectUnits(sourceText, typo.lang);
 	const width = typo.maxWidthEm ?? maxLineWidth;
 
 	return {
@@ -335,7 +334,8 @@ export function layoutText(provider: FontProvider, input: TextLayoutInput): Text
 		graphemeUnits: graphemes,
 		overflow,
 		maxLineWidth,
-		version: LAYOUT_VERSION
+		version: LAYOUT_VERSION,
+		sourceText
 	};
 }
 
