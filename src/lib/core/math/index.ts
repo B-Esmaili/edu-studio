@@ -3,3 +3,10 @@
 
 export type { MathItem, MathLayout, MathLayoutResult, MathPartBox } from './types.ts';
 export { layoutMath, MATH_LAYOUT_VERSION, type MathLayoutOptions } from './tex.ts';
+export {
+	pathMatchesPart,
+	partSelectorsFor,
+	resolvePartEffect,
+	type PartEffect,
+	type PartEffects
+} from './parts.ts';

@@ -29,4 +29,34 @@ describe('math 3D mesh (MATH-002)', () => {
 		a.dispose();
 		b.dispose();
 	});
+
+	it('builds part-selected meshes for reveal and highlight', async () => {
+		const fonts = await loadNodeFonts();
+		const { layout } = layoutMath({ tex: '\\frac{xxx}{y} + z' }, fonts);
+		const count = (geometry: { getAttribute: (name: string) => { count: number } }): number =>
+			geometry.getAttribute('position').count;
+		const full = buildMathMeshGeometry(fonts, layout, { size: 0.6 });
+		const numerator = buildMathMeshGeometry(fonts, layout, {
+			size: 0.6,
+			select: { selector: 'frac:numerator' }
+		});
+		const denominator = buildMathMeshGeometry(fonts, layout, {
+			size: 0.6,
+			select: { selector: 'frac:denominator' }
+		});
+		const bar = buildMathMeshGeometry(fonts, layout, { size: 0.6, select: { selector: 'frac:bar' } });
+		const base = buildMathMeshGeometry(fonts, layout, {
+			size: 0.6,
+			select: { excludeSelectors: ['frac'] }
+		});
+
+		expect(count(full)).toBeGreaterThan(count(numerator));
+		expect(count(numerator)).toBeGreaterThan(0);
+		expect(count(denominator)).toBeGreaterThan(0);
+		expect(count(numerator)).not.toBe(count(denominator));
+		expect(count(bar)).toBeGreaterThan(0);
+		expect(count(base)).toBeGreaterThan(0);
+		expect(count(numerator) + count(denominator) + count(bar) + count(base)).toBe(count(full));
+		for (const geometry of [full, numerator, denominator, bar, base]) geometry.dispose();
+	});
 });

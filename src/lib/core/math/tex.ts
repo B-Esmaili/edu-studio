@@ -329,14 +329,14 @@ class Parser {
 		const subShift = Math.max(0.2, base.depth + 0.16);
 		if (supBox) {
 			transformBox(supBox, baseWidth + 0.02, supShift, 1);
-			out.items.push(...supBox.items);
+			out.items.push({ kind: 'group', x: 0, y: 0, part: 'sup:base', items: supBox.items });
 			Object.assign(out.parts, prefixParts(supBox.parts, 'sup:'));
 			out.height = Math.max(out.height, supShift + supBox.height);
 			out.width = Math.max(out.width, baseWidth + 0.02 + supBox.width);
 		}
 		if (subBox) {
 			transformBox(subBox, baseWidth + 0.02, -subShift, 1);
-			out.items.push(...subBox.items);
+			out.items.push({ kind: 'group', x: 0, y: 0, part: 'sub:base', items: subBox.items });
 			Object.assign(out.parts, prefixParts(subBox.parts, 'sub:'));
 			out.depth = Math.max(out.depth, subShift + subBox.depth);
 			out.width = Math.max(out.width, baseWidth + 0.02 + subBox.width);
@@ -506,6 +506,7 @@ class Parser {
 		box.kind = 'ord';
 		if (box.width > 0) {
 			Object.assign(box.parts, { text: { x: 0, y: -box.depth, width: box.width, height: box.height + box.depth } });
+			box.items = [{ kind: 'group', x: 0, y: 0, part: 'text', items: box.items }];
 		}
 		return box;
 	}
@@ -542,7 +543,8 @@ class Parser {
 			x: barX,
 			y: axis - barThickness / 2,
 			width: barWidth,
-			height: barThickness
+			height: barThickness,
+			part: 'frac:bar'
 		});
 		out.items.push({ kind: 'group', x: 0, y: 0, part: 'frac', items: children });
 		out.parts['frac:numerator'] = {
@@ -573,14 +575,21 @@ class Parser {
 		out.height = Math.max(radical.height, radicand.height + lift + barThickness);
 		out.depth = Math.max(radical.depth, radicand.depth);
 		const children: MathItem[] = [
-			...shiftItems(radical.items, x0, lift * 0.5, 1),
-			...shiftItems(radicand.items, radicalWidth, 0, 1),
+			{ kind: 'group', x: 0, y: 0, part: 'sqrt:radical', items: shiftItems(radical.items, x0, lift * 0.5, 1) },
+			{
+				kind: 'group',
+				x: 0,
+				y: 0,
+				part: 'sqrt:radicand',
+				items: shiftItems(radicand.items, radicalWidth, 0, 1)
+			},
 			{
 				kind: 'rule',
 				x: radicalWidth,
 				y: radicand.height + lift,
 				width: radicand.width + 0.12,
-				height: barThickness
+				height: barThickness,
+				part: 'sqrt:bar'
 			}
 		];
 		out.items.push({ kind: 'group', x: 0, y: 0, part: 'sqrt', items: children });

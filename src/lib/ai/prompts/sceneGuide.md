@@ -1,4 +1,4 @@
-<!-- Prompt: sceneGuide. Version: 4. Change with an eval run. -->
+<!-- Prompt: sceneGuide. Version: 5. Change with an eval run. -->
 
 # Scene guide
 
@@ -74,7 +74,7 @@ Shapes:
 - `{ "op": "setSettings", "patch": { "background": "#0f172a" } }`; `{ "op": "setMeta", "patch": { "title": "..." } }`; `{ "op": "setDefaultLocale", "locale": "fa" }`
 - Parameter ops: `addParameter` takes `parameter`, `setParameter` takes `id` and `patch`, `removeParameter` takes `id`.
 
-Animation object fields: `id`, `target` (node id), `kind` (`keys`, `set`, `create`, `destroy`, `draw`, `reveal`, `morph`, `highlight`, `camera.focus`), `property` (required for `keys` and `set`), `start`, `duration`, `keys`, `from`, `to`, `ease`, `fill`, `loop`, `delay`, `priority`, `relative` (`keys`/`set`: add `to` to the base value), `unit` (`reveal`: `word` or `grapheme`), `padding` and `instant` (`camera.focus`: framing space and jump without motion).
+Animation object fields: `id`, `target` (node id), `kind` (`keys`, `set`, `create`, `destroy`, `draw`, `reveal`, `morph`, `highlight`, `camera.focus`), `property` (required for `keys` and `set`), `start`, `duration`, `keys`, `from`, `to`, `ease`, `fill`, `loop`, `delay`, `priority`, `relative` (`keys`/`set`: add `to` to the base value), `unit` (`reveal`: `word` or `grapheme`), `part` (`reveal`/`highlight` on `core.math`: a MathLayout part selector such as `frac:numerator`, `frac:bar`, `sqrt:radicand`, `text`, or a prefix such as `frac`; without `part` the whole node animates), `padding` and `instant` (`camera.focus`: framing space and jump without motion).
 A `keys` keyframe is `{ "at": 0..1, "to": value }`; `at` is a fraction of the animation `duration`. Animate only paths listed in `animatablePaths` from `describe` (for example `props.to` on `primitive.arrow`).
 
 Complete example of one patch that adds a sphere, an arrow, a text label and an animation:

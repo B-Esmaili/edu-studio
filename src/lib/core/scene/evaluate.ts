@@ -528,6 +528,10 @@ interface NodeOpState {
 	reveal?: number;
 	revealUnit?: 'word' | 'grapheme';
 	highlight?: number;
+	/** MathLayout part selectors: reveal progress keyed by selector. */
+	partReveal?: Record<string, number>;
+	/** MathLayout part selectors: highlight progress keyed by selector. */
+	partHighlight?: Record<string, number>;
 	morph?: { to: unknown; progress: number };
 }
 
@@ -640,13 +644,21 @@ export function evaluateFrame(
 		} else if (kind === 'reveal') {
 			if (!evaluation.active) continue;
 			const state = opStates.get(track.target) ?? emptyOpState();
-			state.reveal = evaluation.progress;
-			state.revealUnit = track.unit ?? 'word';
+			if (track.part !== undefined) {
+				state.partReveal = { ...(state.partReveal ?? {}), [track.part]: evaluation.progress };
+			} else {
+				state.reveal = evaluation.progress;
+				state.revealUnit = track.unit ?? 'word';
+			}
 			opStates.set(track.target, state);
 		} else if (kind === 'highlight') {
 			if (!evaluation.active) continue;
 			const state = opStates.get(track.target) ?? emptyOpState();
-			state.highlight = evaluation.progress;
+			if (track.part !== undefined) {
+				state.partHighlight = { ...(state.partHighlight ?? {}), [track.part]: evaluation.progress };
+			} else {
+				state.highlight = evaluation.progress;
+			}
 			opStates.set(track.target, state);
 		} else if (kind === 'morph') {
 			if (!target || !evaluation.active) continue;
@@ -801,6 +813,13 @@ export function evaluateFrame(
 			const anchor: [number, number] = Array.isArray(rawBox.anchor)
 				? [asNumber(rawBox.anchor[0], 0.5), asNumber(rawBox.anchor[1], 0.5)]
 				: [0.5, 0.5];
+			const partEffects: NonNullable<MathPlacement['partEffects']> = {};
+			for (const [part, reveal] of Object.entries(ops?.partReveal ?? {})) {
+				partEffects[part] = { ...(partEffects[part] ?? {}), reveal };
+			}
+			for (const [part, highlight] of Object.entries(ops?.partHighlight ?? {})) {
+				partEffects[part] = { ...(partEffects[part] ?? {}), highlight };
+			}
 			const placement: MathPlacement = {
 				source: {
 					tex,
@@ -814,7 +833,8 @@ export function evaluateFrame(
 				fontFamily: asString(typo.fontFamily, DEFAULT_FONT_FAMILY),
 				weight: asNumber(typo.weight, 400),
 				lang: typeof typo.lang === 'string' && typo.lang.length > 0 ? typo.lang : contentLocale,
-				...(space === 'screen' ? { anchor } : {})
+				...(space === 'screen' ? { anchor } : {}),
+				...(Object.keys(partEffects).length > 0 ? { partEffects } : {})
 			};
 			items.push({ ...base, math: placement });
 			return;

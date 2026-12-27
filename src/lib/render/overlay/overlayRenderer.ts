@@ -109,12 +109,11 @@ export class OverlayRenderer {
 					y,
 					fontSize,
 					color: item.material.color,
-					opacity: item.opacity,
+					opacity: item.opacity * (item.reveal !== undefined ? Math.max(0, Math.min(1, item.reveal)) : 1),
 					provider: this.fonts,
 					align: item.math.align,
-					...(item.math.partReveal !== undefined && item.math.partReveal < 1
-						? { opacity: item.opacity * Math.max(0, item.math.partReveal) }
-						: {})
+					...(item.math.partEffects !== undefined ? { effects: item.math.partEffects } : {}),
+					...(item.highlight !== undefined ? { highlight: item.highlight } : {})
 				});
 				stats.items++;
 				stats.glyphs += drawn.glyphsDrawn;

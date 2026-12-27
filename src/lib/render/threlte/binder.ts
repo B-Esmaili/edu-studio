@@ -38,6 +38,14 @@ interface Entry {
 	/** Local matrices for InstancedMesh (column-major, 16 per instance). */
 	matrices?: Float32Array;
 	instanceCount?: number;
+	/** Part split for math entries: selector null is the base mesh. */
+	mathParts?: Array<{
+		selector: string | null;
+		mesh: THREE.Mesh;
+		material: THREE.MeshBasicMaterial | THREE.MeshStandardMaterial;
+	}>;
+	/** All cache keys held by a split math entry. */
+	geometryKeys?: string[];
 	/** Morph buffers for per-frame vertex interpolation (ANIM-006). */
 	morph?: {
 		fromPositions: Float32Array;
@@ -235,7 +243,8 @@ export class SceneBinder {
 			geometryKey = `text:${item.text.text}:${item.text.dir}:${item.text.typography.size}:${item.text.typography.fontFamily}:${item.text.typography.weight}`;
 		} else if (item.math !== undefined) {
 			desiredKind = 'math';
-			geometryKey = `math:${item.math.source.tex}:${item.math.source.fallback ?? ''}:${item.math.size}:${item.math.fontFamily}:${item.math.weight}:${item.math.lang}`;
+			const selectors = item.math.partEffects ? Object.keys(item.math.partEffects).sort() : [];
+			geometryKey = `math:${item.math.source.tex}:${item.math.source.fallback ?? ''}:${item.math.size}:${item.math.fontFamily}:${item.math.weight}:${item.math.lang}${selectors.length > 0 ? `:parts:${selectors.join('|')}` : ''}`;
 		} else if (item.morph !== undefined) {
 			const resolver: GeometryResolver | undefined = this.definitions
 				? (key: string) => this.definitions?.[key]
@@ -301,12 +310,56 @@ export class SceneBinder {
 				entry = { kind: 'text', object: mesh, geometry, material, geometryKey };
 			} else if (desiredKind === 'math' && item.math) {
 				const layout = this.overlay.mathFor(item.math);
-				const geometry = this.acquireGeometry(geometryKey, () =>
-					buildMathMeshGeometry(this.fonts, layout, { size: item.math!.size })
-				);
-				const material = createMeshMaterial({ ...item.material, unlit: true }, item.opacity);
-				const mesh = new THREE.Mesh(geometry, material);
-				entry = { kind: 'math', object: mesh, geometry, material, geometryKey };
+				const selectors = item.math.partEffects ? Object.keys(item.math.partEffects).sort() : [];
+				if (selectors.length > 0) {
+					const group = new THREE.Group();
+					const baseKey = `${geometryKey}:base`;
+					const baseGeometry = this.acquireGeometry(baseKey, () =>
+						buildMathMeshGeometry(this.fonts, layout, {
+							size: item.math!.size,
+							select: { excludeSelectors: selectors }
+						})
+					);
+					const baseMaterial = createMeshMaterial({ ...item.material, unlit: true }, item.opacity);
+					const baseMesh = new THREE.Mesh(baseGeometry, baseMaterial);
+					baseMesh.matrixAutoUpdate = false;
+					group.add(baseMesh);
+					const mathParts: NonNullable<Entry['mathParts']> = [
+						{ selector: null, mesh: baseMesh, material: baseMaterial }
+					];
+					const geometryKeys = [baseKey];
+					for (const selector of selectors) {
+						const key = `${geometryKey}:${selector}`;
+						const geometry = this.acquireGeometry(key, () =>
+							buildMathMeshGeometry(this.fonts, layout, {
+								size: item.math!.size,
+								select: { selector }
+							})
+						);
+						const material = createMeshMaterial({ ...item.material, unlit: true }, item.opacity);
+						const mesh = new THREE.Mesh(geometry, material);
+						mesh.matrixAutoUpdate = false;
+						group.add(mesh);
+						mathParts.push({ selector, mesh, material });
+						geometryKeys.push(key);
+					}
+					entry = {
+						kind: 'math',
+						object: group,
+						geometry: baseGeometry,
+						material: baseMaterial,
+						geometryKey,
+						mathParts,
+						geometryKeys
+					};
+				} else {
+					const geometry = this.acquireGeometry(geometryKey, () =>
+						buildMathMeshGeometry(this.fonts, layout, { size: item.math!.size })
+					);
+					const material = createMeshMaterial({ ...item.material, unlit: true }, item.opacity);
+					const mesh = new THREE.Mesh(geometry, material);
+					entry = { kind: 'math', object: mesh, geometry, material, geometryKey };
+				}
 			} else if (desiredKind === 'morph' && morphSource) {
 				const position = new THREE.BufferAttribute(new Float32Array(morphSource.from), 3);
 				const normal = new THREE.BufferAttribute(new Float32Array(morphSource.fromNormals), 3);
@@ -428,6 +481,21 @@ export class SceneBinder {
 		object.visible = item.visible && item.opacity > 0;
 		object.renderOrder = item.order;
 
+		if (entry.kind === 'math' && entry.mathParts && item.math) {
+			const math = item.math;
+			for (const part of entry.mathParts) {
+				const effect = part.selector !== null ? math.partEffects?.[part.selector] : undefined;
+				const reveal = effect?.reveal !== undefined ? Math.max(0, Math.min(1, effect.reveal)) : 1;
+				const partOpacity = item.opacity * reveal;
+				part.mesh.visible = item.visible && partOpacity > 0;
+				part.mesh.renderOrder = item.order;
+				updateMeshMaterial(part.material, item.material, partOpacity);
+				const highlight = Math.max(item.highlight ?? 0, effect?.highlight ?? 0);
+				if (highlight > 0) part.material.color.lerp(WHITE, Math.min(1, highlight) * 0.4);
+			}
+			return;
+		}
+
 		if (entry.kind === 'mesh' || entry.kind === 'text' || entry.kind === 'math' || entry.kind === 'instanced' || entry.kind === 'morph') {
 			updateMeshMaterial(entry.material as THREE.MeshBasicMaterial | THREE.MeshStandardMaterial, item.material, item.opacity);
 			if (item.highlight !== undefined && item.highlight > 0) {
@@ -502,10 +570,18 @@ export class SceneBinder {
 
 	private removeEntry(entry: Entry): void {
 		this.scene.remove(entry.object);
-		this.releaseGeometry(entry.geometryKey);
+		if (entry.geometryKeys) {
+			for (const key of entry.geometryKeys) this.releaseGeometry(key);
+		} else {
+			this.releaseGeometry(entry.geometryKey);
+		}
 		// Morph geometries are owned by their entry, not by the shared cache.
 		if (entry.kind === 'morph') entry.geometry.dispose();
-		entry.material.dispose();
+		if (entry.mathParts) {
+			for (const part of entry.mathParts) part.material.dispose();
+		} else {
+			entry.material.dispose();
+		}
 	}
 
 	/** Draw screen-space items on the overlay canvas. */

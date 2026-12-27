@@ -12,8 +12,16 @@ export interface MathPartBox {
 }
 
 export type MathItem =
-	| { kind: 'glyphs'; fontId: string; fontSize: number; glyphs: GlyphPosition[]; x: number; y: number }
-	| { kind: 'rule'; x: number; y: number; width: number; height: number }
+	| {
+			kind: 'glyphs';
+			fontId: string;
+			fontSize: number;
+			glyphs: GlyphPosition[];
+			x: number;
+			y: number;
+			part?: string;
+	  }
+	| { kind: 'rule'; x: number; y: number; width: number; height: number; part?: string }
 	| { kind: 'path'; d: string; x: number; y: number; fill?: boolean; stroke?: boolean; part?: string }
 	| { kind: 'group'; x: number; y: number; items: MathItem[]; part?: string };
 

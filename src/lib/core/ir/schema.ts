@@ -536,6 +536,8 @@ export const AnimationSpecSchema = z.strictObject({
 	loop: LoopSchema.optional(),
 	/** reveal only: unit of reveal (default "word") */
 	unit: z.enum(['word', 'grapheme']).optional(),
+	/** reveal/highlight only: MathLayout part selector (for example "frac:numerator"); a prefix selects all matching parts */
+	part: z.string().min(1).optional(),
 	/** camera.focus only: framing padding */
 	padding: z.number().nonnegative().optional(),
 	/** camera.focus only: skip interpolation */

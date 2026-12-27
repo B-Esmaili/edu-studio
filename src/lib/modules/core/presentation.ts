@@ -246,7 +246,7 @@ export const presentationNodes: NodeTypeDef[] = [
 
 export const presentationDocs: Record<string, string> = {
 	'core.math':
-		'# core.math\nProps: tex (TeX subset: letters, digits, operators, ^, _, \\frac, \\sqrt, \\text, Greek and common symbols), display, fallback (linear plain text), typography (size, weight, fontFamily, lang, align), box. Screen space draws on the overlay; world space builds a 3D mesh.',
+		'# core.math\nProps: tex (TeX subset: letters, digits, operators, ^, _, \\frac, \\sqrt, \\text, Greek and common symbols), display, fallback (linear plain text), typography (size, weight, fontFamily, lang, align), box. Screen space draws on the overlay; world space builds a 3D mesh. Animation: reveal/highlight with optional part selector (for example part: "frac:numerator"; a prefix like "frac" selects all matching parts) animates MathLayout parts (parts: frac:numerator, frac:denominator, frac:bar, sqrt:radical, sqrt:radicand, sqrt:bar, sup:base, sub:base, text). Whole-node reveal fades the equation.',
 	'core.label':
 		'# core.label\nProps: text (string or localized), typography, point (node-space anchor, default node position), offset [x, y] px (x follows text direction), leader (boolean), target (node id). The world point is projected to the overlay every frame; labels behind the camera are hidden.',
 	'core.caption':

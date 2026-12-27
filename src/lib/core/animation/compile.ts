@@ -50,6 +50,8 @@ export interface TimelineAnimation {
 	loop?: Loop;
 	relative?: boolean;
 	unit?: 'word' | 'grapheme';
+	/** reveal/highlight only: MathLayout part selector. */
+	part?: string;
 	padding?: number;
 	instant?: boolean;
 }
@@ -111,6 +113,8 @@ export interface ResolvedTrack {
 	loopEnd?: number;
 	/** reveal only: unit of reveal (default "word"). */
 	unit?: 'word' | 'grapheme';
+	/** reveal/highlight only: MathLayout part selector. */
+	part?: string;
 	/** camera.focus only: framing padding (default 1). */
 	padding?: number;
 	/** camera.focus only: skip interpolation. */
@@ -401,6 +405,7 @@ export function compileTimeline(source: TimelineSource, env: TimelineEnv = {}): 
 			...(animation.loop !== undefined ? { loop: animation.loop } : {}),
 			...(loopEnd !== undefined ? { loopEnd } : {}),
 			...(animation.unit !== undefined ? { unit: animation.unit } : {}),
+			...(animation.part !== undefined ? { part: animation.part } : {}),
 			...(animation.padding !== undefined ? { padding: animation.padding } : {}),
 			...(animation.instant !== undefined ? { instant: animation.instant } : {})
 		});

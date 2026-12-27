@@ -1534,6 +1534,10 @@
               "grapheme"
             ]
           },
+          "part": {
+            "type": "string",
+            "minLength": 1
+          },
           "padding": {
             "type": "number",
             "minimum": 0

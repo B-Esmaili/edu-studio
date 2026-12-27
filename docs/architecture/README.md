@@ -1862,8 +1862,8 @@ Both backends produce this same type, so text layout, animation, canvas drawing 
 
 | Operation | Supported | Notes |
 |---|---|---|
-| Reveal parts | Yes via `parts` + `reveal` with `part` selector | Backend must provide part metadata (C always; B via TeX markers) |
-| Highlight a term | Yes via `highlight` op (color/box overlay) | Uses part bounds |
+| Reveal parts | Yes via `parts` + `reveal` with `part` selector | Backend must provide part metadata (C always; B via TeX markers). Phase 6 wires `part` on `reveal` and `highlight` tracks: overlay fades the part and the 3D mesh splits into per-part child meshes; a prefix selector such as `frac` selects all matching parts |
+| Highlight a term | Yes via `highlight` op (color/box overlay) | Uses part bounds; with `part` the overlay and 3D part blend toward white |
 | Move/scale whole equation | Yes | Node transform |
 | Morph between equations | No (MVP) | Use crossfade + transform |
 | Perspective transform | Yes | Node transform in 3D; math box projected as a mesh/texture |

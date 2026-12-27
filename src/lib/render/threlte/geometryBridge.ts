@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { BuiltGeometry } from '../../core/geometry/primitives.ts';
 import { extrudeGlyphOutlines, type GlyphOutlinePlacement, type GlyphPathCommand } from '../../core/geometry/compose/textMesh.ts';
 import type { FontProvider, TextLayoutData } from '../../core/text/types.ts';
-import type { MathItem, MathLayout } from '../../core/math/index.ts';
+import { pathMatchesPart, type MathItem, type MathLayout } from '../../core/math/index.ts';
 
 
 export function toThreeGeometry(built: BuiltGeometry): THREE.BufferGeometry {
@@ -91,10 +91,15 @@ function rectCommands(width: number, height: number): GlyphPathCommand[] {
  * thin extruded boxes. Coordinates are centered on the layout box; XY plane,
  * extrusion along Z.
  */
+export interface MathMeshOptions extends TextMeshOptions {
+	/** Build only items matching this part selector, or all items except these selectors. */
+	select?: { selector?: string; excludeSelectors?: readonly string[] };
+}
+
 export function buildMathMeshGeometry(
 	fonts: FontProvider,
 	layout: MathLayout,
-	options: TextMeshOptions
+	options: MathMeshOptions
 ): THREE.BufferGeometry {
 	const size = options.size;
 	const depth = options.depth ?? size * 0.04;
@@ -102,10 +107,29 @@ export function buildMathMeshGeometry(
 	const baselineY = ((layout.height + layout.depth) / 2 - layout.height) * size;
 	const faces = fonts.list();
 	const placements: GlyphOutlinePlacement[] = [];
+	const select = options.select;
+	const includeLeaf = (path: readonly string[]): boolean => {
+		if (!select) return true;
+		if (select.selector !== undefined) return pathMatchesPart(select.selector, path);
+		if (select.excludeSelectors !== undefined) {
+			for (const selector of select.excludeSelectors) {
+				if (pathMatchesPart(selector, path)) return false;
+			}
+		}
+		return true;
+	};
 
-	const collect = (items: readonly MathItem[], offX: number, offY: number): void => {
+	const collect = (
+		items: readonly MathItem[],
+		offX: number,
+		offY: number,
+		path: readonly string[]
+	): void => {
 		for (const item of items) {
+			const itemPart = 'part' in item && typeof item.part === 'string' ? item.part : undefined;
+			const itemPath = itemPart !== undefined ? [...path, itemPart] : path;
 			if (item.kind === 'glyphs') {
+				if (!includeLeaf(itemPath)) continue;
 				const face = faces.find((entry) => entry.id === item.fontId) ?? faces[0];
 				if (!face) continue;
 				const fs = item.fontSize;
@@ -121,6 +145,7 @@ export function buildMathMeshGeometry(
 					});
 				}
 			} else if (item.kind === 'rule') {
+				if (!includeLeaf(itemPath)) continue;
 				if (item.width <= 0 || item.height <= 0) continue;
 				placements.push({
 					commands: rectCommands(item.width, item.height),
@@ -129,11 +154,11 @@ export function buildMathMeshGeometry(
 					scale: size
 				});
 			} else if (item.kind === 'group') {
-				collect(item.items, offX + item.x, offY + item.y);
+				collect(item.items, offX + item.x, offY + item.y, itemPath);
 			}
 		}
 	};
-	collect(layout.items, 0, 0);
+	collect(layout.items, 0, 0, []);
 
 	const result = extrudeGlyphOutlines(placements, depth);
 	if (!result.ok) return new THREE.BufferGeometry();

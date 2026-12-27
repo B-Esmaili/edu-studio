@@ -2,6 +2,7 @@
 // Renderers read FrameState only; they never read the document or run animation math.
 
 import type { GeometrySpec, MathSource, Space, TextDirection } from '../ir/types.ts';
+import type { PartEffects } from '../math/parts.ts';
 import type { TextBox, TextTypography } from './frameTypes.ts';
 
 export type { TextBox };
@@ -63,8 +64,8 @@ export interface MathPlacement {
 	lang: string;
 	/** Screen-space anchor in normalized stage coordinates (default [0.5, 0.5]). */
 	anchor?: [number, number];
-	/** Reveal progress for part-level reveal (0..1). */
-	partReveal?: number;
+	/** Per-part reveal and highlight effects keyed by MathLayout part selector. */
+	partEffects?: PartEffects;
 }
 
 export interface LeaderLine {
