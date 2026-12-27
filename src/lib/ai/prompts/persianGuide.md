@@ -1,4 +1,4 @@
-<!-- Prompt: persianGuide. Version: 2. Change with an eval run. -->
+<!-- Prompt: persianGuide. Version: 3. Change with an eval run. -->
 
 # Persian content guide
 

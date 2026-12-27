@@ -265,16 +265,20 @@ export function coreModule() {
 			'core.group': '# core.group\nContainer node. Children inherit its transform.',
 			'core.text':
 				'# core.text\nProps: text (string, text value or localized map), typography (size, weight, fontFamily, lineHeight, align, maxWidth, wrap, lang, dir), box (anchor, anchorX, anchorY, billboard).',
-			'core.camera': '# core.camera\nProps: position, target, up, fov, zoom, active.',
+			'core.camera':
+				'# core.camera\nProps: position, target, up, fov, zoom, active. Animation: `camera.focus` frames a target node subtree (geometry, instances, curves, text) with `padding` (default 1, larger = farther) and `instant: true` to skip interpolation.',
 			'core.light': '# core.light\nProps: kind (ambient | directional | point), color, intensity, position, target.',
-			'primitive.sphere': '# primitive.sphere\nProps: radius (default 1).',
-			'primitive.box': '# primitive.box\nProps: size [x, y, z] (default [1, 1, 1]).',
+			'primitive.sphere':
+				'# primitive.sphere\nProps: radius (default 1). Morph: compatible with another sphere with the same segments; `morph.to` can be a node id, geometry definition key or inline GeometrySpec.',
+			'primitive.box':
+				'# primitive.box\nProps: size [x, y, z] (default [1, 1, 1]). Morph: compatible with another box (same vertex count and indices); `morph.to` can be a node id, geometry definition key or inline GeometrySpec.',
 			'primitive.plane': '# primitive.plane\nProps: width, height, segments.',
 			'primitive.arrow':
 				'# primitive.arrow\nProps: from, to, shaftRadius, headRadius, headLength, flat. Animatable: props.from, props.to.',
 			'primitive.line': '# primitive.line\nProps: from, to. Animatable: props.from, props.to.',
 			'primitive.circle': '# primitive.circle\nProps: radius, startAngle, endAngle, filled.',
-			'core.mesh': '# core.mesh\nProps: geometry (GeometrySpec: primitive, curve, curve with as tube, tube, extrude with optional bevel, revolve, sweep, loft, merge, transform, instances, parametricSurface, parametric, points).',
+			'core.mesh':
+				'# core.mesh\nProps: geometry (GeometrySpec: primitive, curve, curve with as tube, tube, extrude with optional bevel, revolve, sweep, loft, merge, transform, instances, parametricSurface, parametric, points). Animation: `morph` changes to `to` (node id, geometry definition key or inline GeometrySpec) when both meshes have equal vertex counts, identical indices and matching kind (or equal segments for parametricSurface/curve); relative keys use `relative: true`.',
 			'core.repeat':
 				'# core.repeat\nProps: geometry, count (default 4), layout (line | grid | circle), step, columns (grid), radius (circle), transform { position, rotation, scale } with optional index in expressions.'
 		}

@@ -1,6 +1,6 @@
 # Task status
 
-Last update: 2026-12-27 (Phase 5 done: ANIM-003..007 and PERF-002 done; 507 unit tests, 8 visual tests. Phase 1-4 done. The P3 real-provider live run passed all 3 tests on 2026-12-26 with an OpenAI-compatible provider, model `comp/deepseek-v4-flash`; prompt version 2 adds the patch format to the scene guide. Known limits and open work are listed under "Phase 1-3 status" below.)
+Last update: 2026-12-27 (Phase 5 done: ANIM-003..007 and PERF-002 done; 507 unit tests, 8 visual tests. Phase 1-4 done. The P3 real-provider live run passed all 3 tests on 2026-12-26 with an OpenAI-compatible provider, model `comp/deepseek-v4-flash`; prompt version 2 added the patch format to the scene guide; prompt version 3 adds `relative` animations, `morph` and `camera.focus` padding to the scene guide and capability docs (live run not rerun after v3). Known limits and open work are listed under "Phase 1-3 status" below.)
 
 ## Phase 1-3 status
 

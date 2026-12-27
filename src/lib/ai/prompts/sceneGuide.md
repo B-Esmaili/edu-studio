@@ -1,4 +1,4 @@
-<!-- Prompt: sceneGuide. Version: 2. Change with an eval run. -->
+<!-- Prompt: sceneGuide. Version: 3. Change with an eval run. -->
 
 # Scene guide
 
@@ -25,8 +25,11 @@
 
 - Tracks live in the document timeline. `start` is in seconds and `duration` is positive for time-based kinds (`draw`, `create`, `reveal`, ...); `set` uses duration 0.
 - `keys` tracks animate numeric, vector, color or enum properties: `keys: [{ at: 0..1, to, ease }]`, optional `from`, `fill`, `priority`.
-- `draw` reveals a curve or arrow along its length; `create` fades a node in; `destroy` fades it out. Use `ease` names from the catalog (`easeInOutCubic`, `easeOutQuad`, ...).
-- Avoid overlapping `keys`/`set` tracks on the same target and property; space them in time or merge keys.
+- Set `relative: true` on a `keys` or `set` track to add its `to` values to the base value (for example move by +2 on x instead of moving to x = 2). Omit it for absolute values.
+- `draw` reveals a curve or arrow along its length; `create` fades a node in; `destroy` fades it out; `highlight` emphasizes a node; `reveal` shows text by `unit` (`word` default or `grapheme`). Use `ease` names from the catalog (`easeInOutCubic`, `easeOutQuad`, ...).
+- `morph` changes a mesh into another mesh shape: set `to` to a geometry definition key, a node id or an inline GeometrySpec. Source and target need equal vertex counts and the same topology and kind (box to box, sphere to sphere with the same segments, or two parametric surfaces/curves with the same segments). A mismatch is `ANIM_MORPH_INCOMPATIBLE`; use `create`/`destroy` crossfade instead.
+- `camera.focus` frames a target node and its children (geometry, instances, curves and text): `padding` adds space around the bounds (default 1; larger values move the camera farther away), and `instant: true` jumps to the framing without motion.
+- Avoid overlapping `keys`/`set` tracks on the same target and property; space them in time, use a higher `priority`, or merge keys.
 - Time a lesson in a clear order: context first (title), then the object, then the motion, then the conclusion.
 
 ## Node fields
@@ -61,7 +64,7 @@ Shapes:
 - `{ "op": "setSettings", "patch": { "background": "#0f172a" } }`; `{ "op": "setMeta", "patch": { "title": "..." } }`; `{ "op": "setDefaultLocale", "locale": "fa" }`
 - Parameter ops: `addParameter` takes `parameter`, `setParameter` takes `id` and `patch`, `removeParameter` takes `id`.
 
-Animation object fields: `id`, `target` (node id), `kind` (`keys`, `set`, `create`, `destroy`, `draw`, `reveal`, `morph`, `highlight`, `camera.focus`), `property` (required for `keys` and `set`), `start`, `duration`, `keys`, `from`, `to`, `ease`, `fill`, `loop`, `delay`, `priority`.
+Animation object fields: `id`, `target` (node id), `kind` (`keys`, `set`, `create`, `destroy`, `draw`, `reveal`, `morph`, `highlight`, `camera.focus`), `property` (required for `keys` and `set`), `start`, `duration`, `keys`, `from`, `to`, `ease`, `fill`, `loop`, `delay`, `priority`, `relative` (`keys`/`set`: add `to` to the base value), `unit` (`reveal`: `word` or `grapheme`), `padding` and `instant` (`camera.focus`: framing space and jump without motion).
 A `keys` keyframe is `{ "at": 0..1, "to": value }`; `at` is a fraction of the animation `duration`. Animate only paths listed in `animatablePaths` from `describe` (for example `props.to` on `primitive.arrow`).
 
 Complete example of one patch that adds a sphere, an arrow, a text label and an animation:
