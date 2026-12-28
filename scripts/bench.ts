@@ -4,7 +4,8 @@
 import { performance } from 'node:perf_hooks';
 import { compileScene } from '../src/lib/core/scene/compile.ts';
 import { createSceneRuntime } from '../src/lib/core/scene/runtime.ts';
-import { createDemoDocument, getAppRegistry } from '../src/lib/modules/core/index.ts';
+import { createDemoDocument } from '../src/lib/modules/core/index.ts';
+import { getAppRegistry } from '../src/lib/modules/index.ts';
 import { loadNodeFonts } from '../tests/helpers/fonts.ts';
 import type { FontProvider } from '../src/lib/core/text/types.ts';
 

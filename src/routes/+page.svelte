@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { browser } from '$app/env';
 	import { i18n } from '#lib/ui/i18n.svelte.ts';
-	import { getAppRegistry, createDemoDocument } from '#lib/modules/core/index.ts';
+	import { createDemoDocument } from '#lib/modules/core/index.ts';
+	import { getAppRegistry } from '#lib/modules/index.ts';
 	import { createSceneRuntime, createGeometryDiagnosticsCache, createGeometryBuildCache, type SceneRuntime } from '#lib/core/scene/runtime.ts';
 	import { compileScene } from '#lib/core/scene/compile.ts';
 	import { serializeDocument } from '#lib/core/ir/serialize.ts';

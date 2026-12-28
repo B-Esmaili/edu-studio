@@ -2138,6 +2138,14 @@ Expression helpers available in MVP: `add`, `sub`, `scale`, `dot`, `cross`, `len
 - **Statistics and random.** `random(seed)` and noise functions are deterministic. Distribution shading reuses the integral region evaluator.
 - **Numbers.** No symbolic algebra, no arbitrary TeX semantics, no units rewriting. TeX is a rendering format; structure comes from node types and expressions.
 
+### 15.4a Implemented v0 contract notes (Phase 7, MATH-003..005)
+
+- Module `math` version `0.1.0`, depends on `core`. Expansion nodes: `math.axes`, `math.numberLine`, `math.vector`, `math.vectorSum`, `math.projection`, `math.rightAngle`, `math.matrix`. Evaluator nodes: `math.functionGraph`, `math.tangent`, `math.integralRegion`, `math.riemannSum`, `math.linearTransform`. Details in `docs/modules/math.md`.
+- Derived nodes of an expansion read the authored props with `$expr` bindings (`node["id"].props.<name>`), so property tracks on the authored node reach the expansion. If an optional prop is absent at compile time its fallback is baked into the expansion.
+- `math.matrix` cells are static numbers in v0 (formatted with the document locale and digits); bindable cells and row/column highlight parts are deferred.
+- Function strings (`of`, `derivative`) are expressions in `x` compiled per evaluation with the built-in functions plus the math module functions. `math.functionGraph` splits a curve when a step exceeds `jumpThreshold` times a robust y range (5th to 95th percentile, at least 1).
+- Expression functions: `deg`, `rad`, `reject`, `angleBetween`, `midpoint`, `rotate` (z axis), `det2` (two vec2 rows or 4 numbers), `det3` (three vec3 rows or 9 numbers), `matVec` (rows then vector, 2D or 3D). Size-polymorphic functions declare `returns: 'unknown'` so vec2 and vec3 results both type-check. `matMul`, `transpose`, `identity` and `eigen2` are deferred.
+
 ### 15.5 Vector projection example (MVP target)
 
 Scene shape (English variant; the Persian variant only changes `title`/labels and `defaultLocale`):
