@@ -2,7 +2,7 @@
 // describe suggestions, evaluate_at, apply_patch atomicity/strictness/stale
 // revisions and render_preview.
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FontProvider } from '../../../src/lib/core/text/index.ts';
 import type { SceneDocument } from '../../../src/lib/core/ir/types.ts';
 import { createCoreRegistry } from '../../../src/lib/modules/core/registry.ts';
@@ -71,6 +71,31 @@ describe('AI read tools (AI-002)', () => {
 		expect(unknown.ok).toBe(false);
 		expect((unknown.error as { code: string }).code).toBe('AI_UNKNOWN_ID');
 		expect((unknown.error as { suggestions: string[] }).suggestions).toContain('primitive.sphere');
+	});
+
+	it('reuses cached describe results per capability id and option (AI-007)', async () => {
+		const registry = createCoreRegistry();
+		const spy = vi.spyOn(registry, 'describe');
+		const tools = server(fixture(), { registry });
+
+		const first = await tools.execute('describe', { id: 'primitive.sphere' });
+		const second = await tools.execute('describe', { id: 'primitive.sphere' });
+		expect(second).toEqual(first);
+		expect(spy).toHaveBeenCalledTimes(1);
+
+		// A different includeExamples value uses a separate cache entry.
+		await tools.execute('describe', { id: 'primitive.sphere', includeExamples: false });
+		expect(spy).toHaveBeenCalledTimes(2);
+		const sparseAgain = await tools.execute('describe', {
+			id: 'primitive.sphere',
+			includeExamples: false
+		});
+		expect(spy).toHaveBeenCalledTimes(2);
+		expect(sparseAgain.examples).toBeUndefined();
+
+		// Another capability id is not served from the first id's cache.
+		await tools.execute('describe', { id: 'primitive.box' });
+		expect(spy).toHaveBeenCalledTimes(3);
 	});
 
 	it('reads and validates the scene without mutating it', async () => {
