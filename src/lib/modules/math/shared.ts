@@ -170,18 +170,23 @@ export interface XEvaluator {
 	at(x: number): number;
 }
 
-/** Compile an expression in `x` and evaluate it at points. Invalid sources give NaN. */
-export function compileX(
+export interface VarsEvaluator {
+	ast: AstNode | null;
+	at(vars: Record<string, number>): number;
+}
+
+/** Compile an expression in the given number variables. Invalid sources give NaN. */
+export function compileVars(
 	source: string,
+	variables: string[],
 	functions: Record<string, ExprFunction>
-): XEvaluator {
+): VarsEvaluator {
 	let ast: AstNode | null = null;
 	if (source.trim().length > 0) {
+		const types: Record<string, 'number'> = {};
+		for (const name of variables) types[name] = 'number';
 		try {
-			ast = compileExpression(source, {
-				variables: { x: 'number' },
-				functions
-			}).ast;
+			ast = compileExpression(source, { variables: types, functions }).ast;
 		} catch {
 			ast = null;
 		}
@@ -189,14 +194,28 @@ export function compileX(
 	const compiled = ast;
 	return {
 		ast: compiled,
-		at(x: number): number {
+		at(vars: Record<string, number>): number {
 			if (compiled === null) return Number.NaN;
 			try {
-				const value = evaluateExpression(compiled, { vars: { x }, functions });
+				const value = evaluateExpression(compiled, { vars, functions });
 				return typeof value === 'number' && Number.isFinite(value) ? value : Number.NaN;
 			} catch {
 				return Number.NaN;
 			}
+		}
+	};
+}
+
+/** Compile an expression in `x` and evaluate it at points. Invalid sources give NaN. */
+export function compileX(
+	source: string,
+	functions: Record<string, ExprFunction>
+): XEvaluator {
+	const evaluator = compileVars(source, ['x'], functions);
+	return {
+		ast: evaluator.ast,
+		at(x: number): number {
+			return evaluator.at({ x });
 		}
 	};
 }

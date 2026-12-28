@@ -1,7 +1,10 @@
 // Expression functions for the math module (Phase 7, MATH-003/MATH-005).
 // Each function is pure and returns NaN for invalid arguments. Vector helpers
 // work on vec2 and vec3 values; 2x2 matrices are passed as two vec2 rows and
-// 3x3 matrices as three vec3 rows (or as 4 / 9 scalar arguments).
+// 3x3 matrices as three vec3 rows (or as 4 / 9 scalar arguments). Matrix
+// results (matMul, transpose, identity, eigen2) are nested arrays of numbers;
+// index them in an expression, e.g. matMul(...)[0]. The expression value type
+// has no matrix form, so these results use a cast.
 
 import type {
 	ExpressionFunctionDef,
@@ -38,6 +41,65 @@ function project(a: readonly number[], b: readonly number[]): number[] | null {
 	if (!(bb > 0)) return null;
 	const factor = dot(a, b) / bb;
 	return b.map((value) => value * factor);
+}
+
+/** Matrix results are nested arrays; expressions index them, e.g. m[0][1]. */
+function matrixValue(rows: number[][]): ExpressionValue {
+	return rows as unknown as ExpressionValue;
+}
+
+function rowArgs(args: ExpressionValue[], count: number, size: number): number[][] | null {
+	const rows: number[][] = [];
+	for (let i = 0; i < count; i++) {
+		const row = asVector(args[i]!);
+		if (!row || row.length !== size) return null;
+		rows.push(row);
+	}
+	return rows;
+}
+
+/** Read square rows: two vec2 rows or three vec3 rows (or 4 / 9 numbers). */
+function squareMatrix(args: ExpressionValue[]): number[][] | null {
+	if (args.length === 2) return rowArgs(args, 2, 2);
+	if (args.length === 3) return rowArgs(args, 3, 3);
+	if (args.length === 4) {
+		const values = args.map(asNumber);
+		if (!values.every((value) => Number.isFinite(value))) return null;
+		return [
+			[values[0]!, values[1]!],
+			[values[2]!, values[3]!]
+		];
+	}
+	if (args.length === 9) {
+		const values = args.map(asNumber);
+		if (!values.every((value) => Number.isFinite(value))) return null;
+		return [values.slice(0, 3), values.slice(3, 6), values.slice(6, 9)];
+	}
+	return null;
+}
+
+function transposeRows(rows: number[][]): number[][] {
+	return rows[0]!.map((_, column) => rows.map((row) => row[column]!));
+}
+
+function multiplyRows(a: number[][], b: number[][]): number[][] {
+	return a.map((row) =>
+		b[0]!.map((_, column) => row.reduce((sum, value, k) => sum + value * b[k]![column]!, 0))
+	);
+}
+
+/** One unit eigenvector for a 2x2 matrix and one eigenvalue. */
+function eigenVector2(a: number, b: number, c: number, d: number, lambda: number): [number, number] {
+	if (Math.abs(b) < 1e-12 && Math.abs(c) < 1e-12) {
+		return Math.abs(a - lambda) <= Math.abs(d - lambda) ? [1, 0] : [0, 1];
+	}
+	const row1: [number, number] = [a - lambda, b];
+	const row2: [number, number] = [c, d - lambda];
+	const [p, q] =
+		Math.hypot(row1[0], row1[1]) >= Math.hypot(row2[0], row2[1]) ? row1 : row2;
+	const length = Math.hypot(q, -p);
+	if (!(length > 1e-12)) return [1, 0];
+	return [q / length, -p / length];
 }
 
 export const mathFunctions: ExpressionFunctionDef[] = [
@@ -184,6 +246,90 @@ export const mathFunctions: ExpressionFunctionDef[] = [
 				);
 			}
 			return Number.NaN;
+		}
+	},
+	{
+		name: 'matMul',
+		title: 'Matrix product',
+		titleFa: 'ضرب ماتریس‌ها',
+		summary:
+			'Multiply two square matrices given as rows: two vec2 rows of A then two vec2 rows of B, or three vec3 rows of A then three vec3 rows of B. Returns rows of the product.',
+		tags: ['math', 'linear-algebra'],
+		args: { min: 4, max: 6 },
+		returns: POLYMORPHIC,
+		evaluate: (args) => {
+			if (args.length === 4) {
+				const a = rowArgs(args, 2, 2);
+				const b = rowArgs(args.slice(2), 2, 2);
+				if (!a || !b) return Number.NaN;
+				return matrixValue(multiplyRows(a, b));
+			}
+			if (args.length === 6) {
+				const a = rowArgs(args, 3, 3);
+				const b = rowArgs(args.slice(3), 3, 3);
+				if (!a || !b) return Number.NaN;
+				return matrixValue(multiplyRows(a, b));
+			}
+			return Number.NaN;
+		}
+	},
+	{
+		name: 'transpose',
+		title: 'Transpose',
+		titleFa: 'ترانهاده',
+		summary:
+			'Transpose a square matrix given as rows: two vec2 rows, three vec3 rows, or 4 / 9 numbers in row order. Returns rows of the transpose.',
+		tags: ['math', 'linear-algebra'],
+		args: { min: 2, max: 9 },
+		returns: POLYMORPHIC,
+		evaluate: (args) => {
+			const matrix = squareMatrix(args);
+			if (!matrix) return Number.NaN;
+			return matrixValue(transposeRows(matrix));
+		}
+	},
+	{
+		name: 'identity',
+		title: 'Identity matrix',
+		titleFa: 'ماتریس همانی',
+		summary: 'Identity matrix of size 2 or 3, returned as rows.',
+		tags: ['math', 'linear-algebra'],
+		args: 1,
+		returns: POLYMORPHIC,
+		evaluate: (args) => {
+			const size = asNumber(args[0]!);
+			if (size !== 2 && size !== 3) return Number.NaN;
+			const rows: number[][] = [];
+			for (let r = 0; r < size; r++) {
+				const row: number[] = [];
+				for (let c = 0; c < size; c++) row.push(r === c ? 1 : 0);
+				rows.push(row);
+			}
+			return matrixValue(rows);
+		}
+	},
+	{
+		name: 'eigen2',
+		title: '2x2 eigenvalues and eigenvectors',
+		titleFa: 'مقادیر و بردارهای ویژه ۲×۲',
+		summary:
+			'Eigenvalues and unit eigenvectors of a 2x2 matrix (two vec2 rows or four numbers). Returns [[lambda1, lambda2], vector1, vector2], with lambda1 >= lambda2; NaN for complex eigenvalues.',
+		tags: ['math', 'linear-algebra'],
+		args: { min: 2, max: 4 },
+		returns: POLYMORPHIC,
+		evaluate: (args) => {
+			const matrix = squareMatrix(args);
+			if (!matrix || matrix.length !== 2) return Number.NaN;
+			const [[a, b], [c, d]] = matrix as [[number, number], [number, number]];
+			const trace = a + d;
+			const discriminant = (a - d) * (a - d) + 4 * b * c;
+			if (discriminant < -1e-12) return Number.NaN;
+			const root = Math.sqrt(Math.max(0, discriminant));
+			const lambda1 = (trace + root) / 2;
+			const lambda2 = (trace - root) / 2;
+			const vector1 = eigenVector2(a, b, c, d, lambda1);
+			const vector2 = eigenVector2(a, b, c, d, lambda2);
+			return matrixValue([[lambda1, lambda2], vector1, vector2]);
 		}
 	},
 	{

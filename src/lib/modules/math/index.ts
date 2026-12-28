@@ -1,7 +1,8 @@
-// Mathematics module v0 (Phase 7, MATH-003..005): coordinate systems, vectors,
-// functions, calculus, linear algebra and trigonometry helpers. Depends on core
-// only. Every node type is either a declarative expansion or a pure evaluator;
-// there is no module-specific renderer path.
+// Mathematics module v0 (Phase 7, MATH-003..006): coordinate systems, vectors,
+// functions, parametric and polar curves, calculus, linear algebra,
+// trigonometry and vector fields. Depends on core only. Every node type is
+// either a declarative expansion or a pure evaluator; there is no
+// module-specific renderer path.
 
 import { defineModule } from '../../core/module/sdk.ts';
 import { mathEvaluatorNodes } from './evaluators.ts';
@@ -36,6 +37,16 @@ export const mathDocs: Record<string, string> = {
 		'# math.riemannSum\nProps: of (expression in x), a (default 0), b (default 1), count (default 8, clamped 1..256), mode (left | right | midpoint, default left), depth (default 0.06), color. Returns one box item per rectangle. Animatable: props.a, props.b, props.count, props.mode, props.of.',
 	'math.linearTransform':
 		'# math.linearTransform\nProps: matrix (row-major [m00, m01, m10, m11], default identity), range (default 2), step (default 1), showGrid (default true), showBasis (default true), points ([[x, y], ...]), gridColor, xColor, yColor, pointRadius, pointColor. Returns transformed grid lines, basis arrows (images of (1, 0) and (0, 1)) and transformed tracked points for a 2x2 matrix.',
+	'math.parametricCurve':
+		'# math.parametricCurve\nProps: x and y (expressions in t; may use built-in and math functions), range [t0, t1] (default [0, 2*pi]), samples (2..2048, default 128), closed (default false), jumpThreshold (default 2), color, lineWidth. Samples x(t), y(t) into polylines in the XY plane. Non-finite samples and large jumps split the curve. Animation: draw.',
+	'math.polarCurve':
+		'# math.polarCurve\nProps: r (expression in theta), range [t0, t1] (default [0, 2*pi]), samples (2..2048, default 256), closed (default false), jumpThreshold (default 2), color, lineWidth. Samples r(theta) as points (r*cos(theta), r*sin(theta)) in the XY plane. Non-finite samples and large jumps split the curve.',
+	'math.unitCircle':
+		'# math.unitCircle\nProps: radius (bindable, default 1), angle (bindable radians, default 0), showRadius (default true), showProjections (default true), showPoint (default true), samples (8..512, default 64), color, pointColor (default #fbbf24). Returns the circle, a radius line from the origin to the angle point, dashed sine and cosine projection lines and the point item. Follows props.angle and props.radius.',
+	'math.angleArc':
+		'# math.angleArc\nProps: at (vec3, default [0, 0, 0]), radius (bindable, default 0.8), from (bindable radians, default 0), to (bindable radians, default pi/2), samples (default 32), showRays (default false), color, lineWidth. Returns one arc polyline in the XY plane and optional ray lines from the vertex to each arc end. The arc runs from `from` to `to` in that order.',
+	'math.vectorField':
+		'# math.vectorField\nProps: fx and fy (expressions in x and y), domain [x0, x1, y0, y1] (default [-3, 3, -3, 3]), nx (1..24, default 9), ny (1..24, default 9), scale (bindable, default 0.35), normalize (default false), color, shaftRadius, headRadius, headLength. Returns one arrow item per grid cell at cell centers; zero and invalid vectors are skipped.',
 	'math.deg': '# math.deg\nConvert radians to degrees.',
 	'math.rad': '# math.rad\nConvert degrees to radians.',
 	'math.reject': '# math.reject\nreject(a, b): component of vector a perpendicular to b (a - project(a, b)). Works on vec2 and vec3.',
@@ -45,7 +56,15 @@ export const mathDocs: Record<string, string> = {
 	'math.det2': '# math.det2\ndet2(rows or numbers): determinant of a 2x2 matrix. Pass two vec2 rows or four numbers [a, b, c, d].',
 	'math.det3': '# math.det3\ndet3(rows or numbers): determinant of a 3x3 matrix. Pass three vec3 rows or nine numbers in row order.',
 	'math.matVec':
-		'# math.matVec\nmatVec(rows..., vector): multiply a matrix by a vector. Pass two vec2 rows then a vec2, or three vec3 rows then a vec3.'
+		'# math.matVec\nmatVec(rows..., vector): multiply a matrix by a vector. Pass two vec2 rows then a vec2, or three vec3 rows then a vec3.',
+	'math.matMul':
+		'# math.matMul\nmatMul(rows of A, rows of B): multiply two square matrices. Pass two vec2 rows of A then two vec2 rows of B (2x2), or three vec3 rows of A then three vec3 rows of B (3x3). Returns the product as rows; index it in expressions, e.g. matMul(...)[0].',
+	'math.transpose':
+		'# math.transpose\ntranspose(matrix): transpose a square matrix given as two vec2 rows, three vec3 rows, or 4 / 9 numbers in row order. Returns the transpose as rows; index it in expressions, e.g. transpose(...)[0][1].',
+	'math.identity':
+		'# math.identity\nidentity(n): identity matrix of size 2 or 3, returned as rows. Other sizes return NaN.',
+	'math.eigen2':
+		'# math.eigen2\neigen2(matrix): eigenvalues and unit eigenvectors of a 2x2 matrix (two vec2 rows or four numbers). Returns [[lambda1, lambda2], vector1, vector2] with lambda1 >= lambda2. Complex eigenvalues return NaN.'
 };
 
 export function mathModule() {
@@ -55,7 +74,7 @@ export function mathModule() {
 			version: '0.1.0',
 			title: 'Mathematics',
 			titleFa: 'ریاضی',
-			summary: 'Math vocabulary: axes, number line, vectors, projections, function graphs, calculus regions, matrices and linear transforms.',
+			summary: 'Math vocabulary: axes, number line, vectors, projections, function graphs, parametric and polar curves, calculus regions, matrices, linear transforms, unit circle, angle arcs and vector fields.',
 			dependencies: { core: '^1.0.0' },
 			namespace: 'math'
 		},

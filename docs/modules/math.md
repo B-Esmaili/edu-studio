@@ -1,9 +1,9 @@
 # Mathematics module (`math` 0.1.0)
 
-Phase 7 module v0 (tasks MATH-003, MATH-004, MATH-005). It depends on `core`
-only and adds node types plus expression functions for scenes. There is no
-math-specific renderer path: expansion nodes return core nodes, and evaluator
-nodes return renderer-neutral geometry items.
+Phase 7 module v0 (tasks MATH-003, MATH-004, MATH-005, MATH-006). It depends on
+`core` only and adds node types plus expression functions for scenes. There is
+no math-specific renderer path: expansion nodes return core nodes, and
+evaluator nodes return renderer-neutral geometry items.
 
 Add `{ "id": "math", "range": "^0.1.0" }` to `doc.modules` to use it.
 
@@ -36,8 +36,21 @@ animations on `props.end`, `props.a`, `props.b`, `props.vector`, `props.onto`,
 | `math.riemannSum` | `of`, `a`, `b`, `count` (8, clamped 1..256), `mode` (`left` default, `right`, `midpoint`), `depth` (0.06), `color` | one box item per rectangle |
 | `math.linearTransform` | `matrix` (row-major 2x2, default identity), `range` (2), `step` (1), `showGrid`, `showBasis`, `points: [[x, y], ...]`, `gridColor`, `xColor`, `yColor`, `pointRadius`, `pointColor` | transformed grid lines, basis arrows (images of `(1, 0)` and `(0, 1)`) and transformed tracked points |
 
-Expression strings in `of` and `derivative` use the built-in functions and the
-math module functions below. Each expression is compiled once per evaluation.
+### Curves, trigonometry and vector fields (MATH-006)
+
+| Type | Main props | Items |
+|---|---|---|
+| `math.parametricCurve` | `x`, `y` (expressions in `t`), `range: [t0, t1]` (default `[0, 2π]`), `samples` (128), `closed` (false), `jumpThreshold` (2), `color`, `lineWidth` | polyline segments in the XY plane; non-finite samples and large jumps split the curve; `draw` reveals the curve |
+| `math.polarCurve` | `r` (expression in `theta`), `range` (default `[0, 2π]`), `samples` (256), `closed` (false), `jumpThreshold` (2), `color`, `lineWidth` | polyline segments of `(r cos θ, r sin θ)`; non-finite samples and large jumps split the curve |
+| `math.unitCircle` | `radius` (bindable, 1), `angle` (bindable radians, 0), `showRadius` (true), `showProjections` (true), `showPoint` (true), `samples` (64), `color`, `pointColor` | circle polyline, radius line, dashed sine and cosine projection lines, point item |
+| `math.angleArc` | `at` (vec3), `radius` (bindable, 0.8), `from` (bindable, 0), `to` (bindable, π/2), `samples` (32), `showRays` (false), `color`, `lineWidth` | arc polyline in the XY plane and optional ray lines from the vertex to each arc end |
+| `math.vectorField` | `fx`, `fy` (expressions in `x` and `y`), `domain: [x0, x1, y0, y1]` (default `[-3, 3, -3, 3]`), `nx`, `ny` (9, clamped 1..24), `scale` (bindable, 0.35), `normalize` (false), `color`, `shaftRadius`, `headRadius`, `headLength` | one arrow item per grid cell at cell centers; zero and invalid vectors are skipped |
+
+Expression strings in `of`, `derivative`, `x`, `y`, `r`, `fx` and `fy` use the
+built-in functions and the math module functions below. Each expression is
+compiled once per evaluation. `math.parametricCurve` and `math.polarCurve`
+split a curve when a step is larger than `jumpThreshold` times the larger
+5th-95th percentile span of x and y (at least 1).
 
 ## Expression functions
 
@@ -52,9 +65,19 @@ math module functions below. Each expression is compiled once per evaluation.
 | `math.det2` | 2..4 | number | two vec2 rows, or four numbers `[a, b, c, d]` |
 | `math.det3` | 3..9 | number | three vec3 rows, or nine numbers in row order |
 | `math.matVec` | 3..4 | vector | two vec2 rows then a vec2, or three vec3 rows then a vec3 |
+| `math.matMul` | 4 or 6 | rows | two vec2 rows of A then two vec2 rows of B, or three vec3 rows of A then three vec3 rows of B |
+| `math.transpose` | 2..9 | rows | two vec2 rows, three vec3 rows, or 4 / 9 numbers in row order |
+| `math.identity` | 1 | rows | identity matrix of size 2 or 3 |
+| `math.eigen2` | 2..4 | rows | 2x2 eigenvalues and unit eigenvectors; `[[lambda1, lambda2], vector1, vector2]` with `lambda1 >= lambda2` |
 
-Short aliases (`deg`, `det2`, `matVec`, ...) also resolve. `NaN` signals an
-invalid argument; expressions never throw.
+Short aliases (`deg`, `det2`, `matVec`, `matMul`, ...) also resolve. `NaN`
+signals an invalid argument; expressions never throw.
+
+Matrix results (`matMul`, `transpose`, `identity`, `eigen2`) are nested arrays
+of numbers. The expression value type has no matrix form, so index them in the
+expression, for example `matMul([1, 2], [3, 4], [5, 6], [7, 8])[1][0]` or
+`eigen2([2, 1], [1, 2])[0]` for the eigenvalues. `eigen2` returns `NaN` when
+the eigenvalues are complex.
 
 ## Example
 
@@ -73,5 +96,5 @@ Persian. The projection binds to the vector nodes:
 - Row and column highlight parts on `math.matrix` are not implemented.
 - `math.functionGraph` splits on large jumps; a vertical asymptote is not drawn.
 - Items from evaluator nodes use world space only.
-- `math.parametricCurve`, `math.polarCurve`, `math.unitCircle`, `math.angleArc`,
-  `math.vectorField` and the ODE simulation are later tasks (MATH-006, MATH-008).
+- Curves and angle arcs lie in the XY plane; `math.vectorField` has no 3D mode.
+- The ODE simulation and slope field are a later task (MATH-008).

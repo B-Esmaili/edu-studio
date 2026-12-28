@@ -1,5 +1,6 @@
-// Phase 7 math module tests (MATH-003, MATH-004, MATH-005): expansion nodes,
-// evaluator nodes, expression functions, docs, examples and the app registry.
+// Phase 7 math module tests (MATH-003, MATH-004, MATH-005, MATH-006): expansion
+// nodes, evaluator nodes, expression functions, docs, examples and the app
+// registry.
 
 import { describe, expect, it } from 'vitest';
 import { createSceneRuntime } from '../../../src/lib/core/scene/runtime.ts';
@@ -622,6 +623,307 @@ describe('linear algebra (MATH-005)', () => {
 	});
 });
 
+describe('curves, trigonometry and vector fields (MATH-006)', () => {
+	it('samples math.parametricCurve into a polyline and supports draw', () => {
+		const rt = runtimeFor({
+			nodes: [
+				{
+					id: 'pc',
+					type: 'math.parametricCurve',
+					props: {
+						x: 'cos(t)',
+						y: 'sin(t)',
+						range: [0, 2 * Math.PI],
+						samples: 5,
+						color: '#f472b6'
+					}
+				}
+			],
+			animations: [{ id: 'draw', target: 'pc', kind: 'draw', start: 0, duration: 1 }]
+		});
+		const state = rt.evaluate(0.5);
+		const curve = itemOf(state.items, 'pc/curve-0');
+		expect(curve.geometry!.kind).toBe('polyline');
+		const points = paramsOf(curve).points as number[][];
+		const expected = [
+			[1, 0],
+			[0, 1],
+			[-1, 0],
+			[0, -1],
+			[1, 0]
+		];
+		expect(points).toHaveLength(expected.length);
+		points.forEach((point, index) => {
+			expect(point[0]).toBeCloseTo(expected[index]![0]!, 5);
+			expect(point[1]).toBeCloseTo(expected[index]![1]!, 5);
+			expect(point[2]).toBe(0);
+		});
+		expect(paramsOf(curve).closed).toBe(false);
+		expect(curve.drawProgress).toBeCloseTo(0.5, 5);
+		expect(curve.material.color).toBe('#f472b6');
+	});
+
+	it('splits math.parametricCurve at a non-finite sample and closes when asked', () => {
+		const rt = runtimeFor({
+			nodes: [
+				{
+					id: 'pc',
+					type: 'math.parametricCurve',
+					props: { x: 't', y: '1 / t', range: [-1, 1], samples: 5 }
+				}
+			]
+		});
+		const state = rt.evaluate(0);
+		const curves = state.items.filter((item) => item.key.startsWith('pc/curve-'));
+		expect(curves).toHaveLength(2);
+		expect(paramsOf(curves[0]!)).toEqual({
+			points: [[-1, -1, 0], [-0.5, -2, 0]],
+			closed: false
+		});
+		expect(paramsOf(curves[1]!)).toEqual({
+			points: [[0.5, 2, 0], [1, 1, 0]],
+			closed: false
+		});
+
+		const closed = runtimeFor({
+			nodes: [
+				{
+					id: 'pc',
+					type: 'math.parametricCurve',
+					props: { x: 'cos(t)', y: 'sin(t)', samples: 4, closed: true }
+				}
+			]
+		});
+		expect(paramsOf(itemOf(closed.evaluate(0).items, 'pc/curve-0')).closed).toBe(true);
+	});
+
+	it('samples math.polarCurve in theta', () => {
+		const rt = runtimeFor({
+			nodes: [
+				{
+					id: 'po',
+					type: 'math.polarCurve',
+					props: { r: 'theta', range: [0, Math.PI], samples: 3, color: '#facc15' }
+				}
+			]
+		});
+		const curve = itemOf(rt.evaluate(0).items, 'po/curve-0');
+		const points = paramsOf(curve).points as number[][];
+		expect(points).toHaveLength(3);
+		expect(points[0]![0]).toBeCloseTo(0, 5);
+		expect(points[0]![1]).toBeCloseTo(0, 5);
+		expect(points[1]![0]).toBeCloseTo(0, 5);
+		expect(points[1]![1]).toBeCloseTo(Math.PI / 2, 5);
+		expect(points[2]![0]).toBeCloseTo(-Math.PI, 5);
+		expect(points[2]![1]).toBeCloseTo(0, 5);
+		expect(curve.material.color).toBe('#facc15');
+		expect(paramsOf(curve).closed).toBe(false);
+	});
+
+	it('draws math.unitCircle with radius, point and projections and follows props.angle', () => {
+		const rt = runtimeFor({
+			nodes: [
+				{
+					id: 'uc',
+					type: 'math.unitCircle',
+					props: { radius: 2, angle: Math.PI / 4, samples: 8 }
+				}
+			],
+			animations: [
+				{
+					id: 'angle-move',
+					target: 'uc',
+					kind: 'keys',
+					property: 'props.angle',
+					start: 0,
+					duration: 1,
+					keys: [
+						{ at: 0, to: Math.PI / 4 },
+						{ at: 1, to: Math.PI / 2 }
+					]
+				}
+			]
+		});
+		const state = rt.evaluate(0);
+		const circle = itemOf(state.items, 'uc/circle');
+		expect(circle.geometry!.kind).toBe('polyline');
+		expect(paramsOf(circle).closed).toBe(true);
+		expect(paramsOf(circle).points).toHaveLength(8);
+		const diagonal = Math.SQRT2;
+		const radiusLine = paramsOf(itemOf(state.items, 'uc/radius'));
+		expect(radiusLine.from).toEqual([0, 0, 0]);
+		expect(radiusLine.to[0]).toBeCloseTo(diagonal, 4);
+		expect(radiusLine.to[1]).toBeCloseTo(diagonal, 4);
+		const point = worldPosition(itemOf(state.items, 'uc/point'));
+		expect(point[0]).toBeCloseTo(diagonal, 4);
+		expect(point[1]).toBeCloseTo(diagonal, 4);
+		expect(itemOf(state.items, 'uc/sin').geometry!.kind).toBe('line');
+		expect(itemOf(state.items, 'uc/sin').material.line?.dashed).toBe(true);
+		expect(paramsOf(itemOf(state.items, 'uc/sin')).to).toEqual([
+			paramsOf(itemOf(state.items, 'uc/sin')).to[0],
+			0,
+			0
+		]);
+		expect(paramsOf(itemOf(state.items, 'uc/cos')).to).toEqual([
+			0,
+			paramsOf(itemOf(state.items, 'uc/cos')).to[1],
+			0
+		]);
+
+		const end = rt.evaluate(1);
+		const endPoint = worldPosition(itemOf(end.items, 'uc/point'));
+		expect(endPoint[0]).toBeCloseTo(0, 4);
+		expect(endPoint[1]).toBeCloseTo(2, 4);
+		const endRadius = paramsOf(itemOf(end.items, 'uc/radius'));
+		expect(endRadius.to[0]).toBeCloseTo(0, 4);
+		expect(endRadius.to[1]).toBeCloseTo(2, 4);
+
+		const plain = runtimeFor({
+			nodes: [
+				{
+					id: 'uc',
+					type: 'math.unitCircle',
+					props: { showRadius: false, showProjections: false }
+				}
+			]
+		});
+		const plainKeys = plain.evaluate(0).items.map((item) => item.key);
+		expect(plainKeys).toEqual(expect.arrayContaining(['uc/circle', 'uc/point']));
+		expect(plainKeys).not.toContain('uc/radius');
+		expect(plainKeys).not.toContain('uc/sin');
+		expect(plainKeys).not.toContain('uc/cos');
+
+		const noPoint = runtimeFor({
+			nodes: [
+				{
+					id: 'uc',
+					type: 'math.unitCircle',
+					props: { showPoint: false }
+				}
+			]
+		});
+		const noPointKeys = noPoint.evaluate(0).items.map((item) => item.key);
+		expect(noPointKeys).not.toContain('uc/point');
+		expect(noPointKeys).toEqual(
+			expect.arrayContaining(['uc/circle', 'uc/radius', 'uc/sin', 'uc/cos'])
+		);
+	});
+
+	it('draws math.angleArc from one angle to another with optional rays', () => {
+		const rt = runtimeFor({
+			nodes: [
+				{
+					id: 'arc',
+					type: 'math.angleArc',
+					props: {
+						at: [1, 1, 0],
+						radius: 1,
+						from: 0,
+						to: Math.PI / 2,
+						samples: 3,
+						showRays: true,
+						color: '#38bdf8'
+					}
+				}
+			]
+		});
+		const state = rt.evaluate(0);
+		const arc = itemOf(state.items, 'arc/arc');
+		const points = paramsOf(arc).points as number[][];
+		expect(points).toHaveLength(3);
+		expect(points[0]).toEqual([2, 1, 0]);
+		expect(points[1]![0]).toBeCloseTo(1 + Math.SQRT2 / 2, 5);
+		expect(points[1]![1]).toBeCloseTo(1 + Math.SQRT2 / 2, 5);
+		expect(points[2]![0]).toBeCloseTo(1, 5);
+		expect(points[2]![1]).toBeCloseTo(2, 5);
+		expect(arc.material.color).toBe('#38bdf8');
+		const rayStart = paramsOf(itemOf(state.items, 'arc/ray-start'));
+		expect(rayStart).toEqual({ from: [1, 1, 0], to: [2, 1, 0] });
+		const rayEnd = paramsOf(itemOf(state.items, 'arc/ray-end'));
+		expect(rayEnd.from).toEqual([1, 1, 0]);
+		expect(rayEnd.to[0]).toBeCloseTo(1, 5);
+		expect(rayEnd.to[1]).toBeCloseTo(2, 5);
+
+		const zero = runtimeFor({
+			nodes: [
+				{ id: 'arc', type: 'math.angleArc', props: { from: 1, to: 1 } }
+			]
+		});
+		expect(zero.evaluate(0).items).toHaveLength(0);
+	});
+
+	it('builds math.vectorField arrows at cell centers and skips zero vectors', () => {
+		const rt = runtimeFor({
+			nodes: [
+				{
+					id: 'vf',
+					type: 'math.vectorField',
+					props: {
+						fx: '-y',
+						fy: 'x',
+						domain: [-1, 1, -1, 1],
+						nx: 3,
+						ny: 3,
+						scale: 0.5,
+						color: '#34d399'
+					}
+				}
+			]
+		});
+		const arrows = rt.evaluate(0).items.filter((item) => item.key.startsWith('vf/arrow-'));
+		expect(arrows).toHaveLength(8);
+		// Cell (i = 2, j = 1) is at (2/3, 0): vector (-y, x) = (0, 2/3), scaled by 0.5.
+		const arrow = paramsOf(itemOf(arrows, 'vf/arrow-1-2'));
+		expect(arrow.from[0]).toBeCloseTo(2 / 3, 5);
+		expect(arrow.from[1]).toBeCloseTo(0, 5);
+		expect(arrow.to[0]).toBeCloseTo(2 / 3, 5);
+		expect(arrow.to[1]).toBeCloseTo(1 / 3, 5);
+		expect(arrow.to[2]).toBe(0);
+		expect(itemOf(arrows, 'vf/arrow-1-2').material.color).toBe('#34d399');
+	});
+
+	it('normalizes math.vectorField arrows when asked and follows props.scale', () => {
+		const rt = runtimeFor({
+			nodes: [
+				{
+					id: 'vf',
+					type: 'math.vectorField',
+					props: {
+						fx: '3',
+						fy: '4',
+						domain: [0, 1, 0, 1],
+						nx: 1,
+						ny: 1,
+						normalize: true,
+						scale: 2
+					}
+				}
+			],
+			animations: [
+				{
+					id: 'scale-up',
+					target: 'vf',
+					kind: 'keys',
+					property: 'props.scale',
+					start: 0,
+					duration: 1,
+					keys: [
+						{ at: 0, to: 2 },
+						{ at: 1, to: 1 }
+					]
+				}
+			]
+		});
+		const arrow = paramsOf(itemOf(rt.evaluate(0).items, 'vf/arrow-0-0'));
+		expect(arrow.from).toEqual([0.5, 0.5, 0]);
+		expect(arrow.to[0]).toBeCloseTo(0.5 + 1.2, 5);
+		expect(arrow.to[1]).toBeCloseTo(0.5 + 1.6, 5);
+		const later = paramsOf(itemOf(rt.evaluate(1).items, 'vf/arrow-0-0'));
+		expect(later.to[0]).toBeCloseTo(0.5 + 0.6, 5);
+		expect(later.to[1]).toBeCloseTo(0.5 + 0.8, 5);
+	});
+});
+
 describe('math expression functions', () => {
 	it('evaluates vector helpers on vec2 and vec3', () => {
 		expect(evalExpr('math.reject([3, 4, 0], [1, 0, 0])')).toEqual([0, 4, 0]);
@@ -647,6 +949,69 @@ describe('math expression functions', () => {
 		]);
 	});
 
+	it('multiplies and transposes 2x2 and 3x3 matrices', () => {
+		// [1, 2; 3, 4] * [5, 6; 7, 8] = [19, 22; 43, 50]
+		expect(evalExpr('matMul([1, 2], [3, 4], [5, 6], [7, 8])')).toEqual([
+			[19, 22],
+			[43, 50]
+		]);
+		// Row indexing on the result works in expressions.
+		expect(evalExpr('math.matMul([1, 2], [3, 4], [5, 6], [7, 8])[1][0]')).toBe(43);
+		expect(
+			evalExpr('matMul([1, 0, 0], [0, 2, 0], [0, 0, 3], [0, 1, 0], [1, 0, 0], [0, 0, 1])')
+		).toEqual([
+			[0, 1, 0],
+			[2, 0, 0],
+			[0, 0, 3]
+		]);
+		expect(evalExpr('transpose([1, 2], [3, 4])')).toEqual([
+			[1, 3],
+			[2, 4]
+		]);
+		expect(evalExpr('transpose(1, 2, 3, 4)')).toEqual([
+			[1, 3],
+			[2, 4]
+		]);
+		expect(evalExpr('math.transpose([1, 2, 3], [4, 5, 6], [7, 8, 9])[2]')).toEqual([3, 6, 9]);
+		expect(evalExpr('math.transpose(1, 2, 3, 4, 5, 6, 7, 8, 9)[0]')).toEqual([1, 4, 7]);
+		expect(Number.isNaN(evalExpr('matMul([1, 2], [3, 4], [5, 6], [7, 8, 9])'))).toBe(true);
+		expect(Number.isNaN(evalExpr('transpose([1, 2, 3], [4, 5, 6])'))).toBe(true);
+	});
+
+	it('builds identity matrices of size 2 and 3', () => {
+		expect(evalExpr('identity(2)')).toEqual([
+			[1, 0],
+			[0, 1]
+		]);
+		expect(evalExpr('math.identity(3)')).toEqual([
+			[1, 0, 0],
+			[0, 1, 0],
+			[0, 0, 1]
+		]);
+		expect(evalExpr('identity(3)[0][0]')).toBe(1);
+		expect(evalExpr('identity(3)[0][1]')).toBe(0);
+		expect(Number.isNaN(evalExpr('identity(4)'))).toBe(true);
+	});
+
+	it('computes 2x2 eigenvalues and unit eigenvectors', () => {
+		// [2, 1; 1, 2] has eigenvalues 3 and 1 with vectors (1, 1)/sqrt(2) and (1, -1)/sqrt(2).
+		const result = evalExpr('eigen2([2, 1], [1, 2])') as unknown as number[][];
+		const s = Math.SQRT1_2;
+		expect(result[0]![0]).toBeCloseTo(3, 8);
+		expect(result[0]![1]).toBeCloseTo(1, 8);
+		expect(result[1]![0]).toBeCloseTo(s, 8);
+		expect(result[1]![1]).toBeCloseTo(s, 8);
+		expect(result[2]![0]).toBeCloseTo(s, 8);
+		expect(result[2]![1]).toBeCloseTo(-s, 8);
+		// Diagonal matrix: vectors are the standard basis.
+		const diagonal = evalExpr('math.eigen2(4, 0, 0, 2)') as unknown as number[][];
+		expect(diagonal[0]).toEqual([4, 2]);
+		expect(diagonal[1]).toEqual([1, 0]);
+		expect(diagonal[2]).toEqual([0, 1]);
+		// Rotation matrix [[0, -1], [1, 0]] has complex eigenvalues.
+		expect(Number.isNaN(evalExpr('eigen2([0, -1], [1, 0])'))).toBe(true);
+	});
+
 	it('registers namespaced and short aliases', () => {
 		expect(REGISTRY.getExpressionFunction('math.det2')).toBeDefined();
 		expect(REGISTRY.getExpressionFunction('det2')).toBeDefined();
@@ -660,7 +1025,11 @@ describe('math expression functions', () => {
 				'math.rotate',
 				'math.det2',
 				'math.det3',
-				'math.matVec'
+				'math.matVec',
+				'math.matMul',
+				'math.transpose',
+				'math.identity',
+				'math.eigen2'
 			])
 		);
 	});
@@ -675,17 +1044,22 @@ describe('module registration, docs and example', () => {
 		const ids = mathNodes.map((node) => node.id).sort();
 		expect(ids).toEqual(
 			[
+				'math.angleArc',
 				'math.axes',
 				'math.functionGraph',
 				'math.integralRegion',
 				'math.linearTransform',
 				'math.matrix',
 				'math.numberLine',
+				'math.parametricCurve',
+				'math.polarCurve',
 				'math.projection',
 				'math.riemannSum',
 				'math.rightAngle',
 				'math.tangent',
+				'math.unitCircle',
 				'math.vector',
+				'math.vectorField',
 				'math.vectorSum'
 			].sort()
 		);
@@ -705,7 +1079,11 @@ describe('module registration, docs and example', () => {
 			'math.rotate',
 			'math.det2',
 			'math.det3',
-			'math.matVec'
+			'math.matVec',
+			'math.matMul',
+			'math.transpose',
+			'math.identity',
+			'math.eigen2'
 		]) {
 			expect(REGISTRY.describe(name)?.docs?.length ?? 0).toBeGreaterThan(0);
 		}
