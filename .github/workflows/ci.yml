@@ -27,6 +27,17 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run test
 
+  modules:
+    name: Module examples gate (SDK-003)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+      - run: bunx vitest run tests/modules
+
   visual:
     name: Visual tests (Chromium + SwiftShader)
     runs-on: ubuntu-latest

@@ -6,7 +6,7 @@
 	import { createRuntimeFromCompiled, type SceneRuntime } from '../../core/scene/runtime.ts';
 	import { loadSceneDocument } from '../../core/scene/load.ts';
 	import type { MessageKey } from '../../core/i18n/catalog.ts';
-	import { createCoreRegistry } from '../../modules/core/registry.ts';
+	import { createDefaultRegistry } from '../../modules/registry.ts';
 	import type { FontProvider } from '../../core/text/index.ts';
 	import { createLayoutCache } from '../../core/text/cache.ts';
 	import { createHttpProvider } from '../../ai/providers/httpProvider.ts';
@@ -31,7 +31,7 @@
 
 	let { fonts, initialDoc, initialIssues }: Props = $props();
 
-	const registry = createCoreRegistry();
+	const registry = createDefaultRegistry();
 	const layoutCache = createLayoutCache();
 
 	function buildRuntime(nextDoc: SceneDocument): {

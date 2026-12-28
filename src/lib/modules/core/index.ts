@@ -3,6 +3,7 @@
 import { defineModule } from '../../core/module/sdk.ts';
 import { coreNodeTypes } from './nodes.ts';
 import { CORE_EXAMPLES } from './examples.ts';
+import { CORE_DOCS } from './docs.ts';
 
 export default defineModule({
 	manifest: {
@@ -18,5 +19,6 @@ export default defineModule({
 	expressions: [],
 	animations: [],
 	simulations: [],
-	examples: CORE_EXAMPLES
+	examples: CORE_EXAMPLES,
+	docs: CORE_DOCS
 });

@@ -67,7 +67,8 @@ const ZONES: ZoneRule[] = [
 	{ name: 'core/export', test: inFolder('core/export'), packages: [], internal: ['core/export', 'core/ir', 'core/util'] },
 	// New core services start strict. Widen the rules only with an ADR.
 	{ name: 'core (unlisted)', test: inFolder('core'), packages: [], internal: ['core'] },
-	{ name: 'modules', test: inFolder('modules'), packages: [], internal: ['modules', 'core'] },
+	// Modules define Zod prop schemas (SDK-004, docs 5.1). No renderer or UI packages.
+	{ name: 'modules', test: inFolder('modules'), packages: ['zod'], internal: ['modules', 'core'] },
 	{
 		name: 'render',
 		test: inFolder('render'),
@@ -219,6 +220,7 @@ describe('layer boundaries (docs section 5.1)', () => {
 		expect(checkSource('core/geometry/ok.ts', `import earcut from 'earcut';`)).toEqual([]);
 		expect(checkSource('core/text/ok.ts', `const hb = await import('harfbuzzjs');`)).toEqual([]);
 		expect(checkSource('core/module/ok.ts', `import { z } from 'zod';`)).toEqual([]);
+		expect(checkSource('modules/sample/ok.ts', `import { z } from 'zod';`)).toEqual([]);
 	});
 
 	it('rejects cross-layer imports and escapes', () => {

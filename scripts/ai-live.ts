@@ -9,7 +9,7 @@ import {
 	createFontProvider,
 	loadHarfBuzzFont
 } from '../src/lib/core/text/index.ts';
-import { createCoreRegistry } from '../src/lib/modules/core/registry.ts';
+import { createDefaultRegistry } from '../src/lib/modules/registry.ts';
 import { resolveProviderConfig } from '../src/lib/ai/server/providerConfig.ts';
 import {
 	LIVE_SCENARIOS,
@@ -55,7 +55,7 @@ if (scenarios.length === 0) {
 }
 
 const fonts = await loadFonts();
-const registry = createCoreRegistry();
+const registry = createDefaultRegistry();
 const provider = createProxyProvider(config);
 console.log(`Provider: ${config.model} at ${config.baseUrl}`);
 

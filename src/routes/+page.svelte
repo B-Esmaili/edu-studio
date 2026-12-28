@@ -2,12 +2,12 @@
 	import { browser } from '$app/env';
 	import type { SceneDocument } from '#lib/core/ir/types.ts';
 	import { loadSceneDocument } from '#lib/core/scene/load.ts';
-	import { createCoreRegistry } from '#lib/modules/core/registry.ts';
+	import { createDefaultRegistry } from '#lib/modules/registry.ts';
 	import { loadBrowserFontProvider } from '#lib/core/text/loaders/browser.ts';
 	import StudioApp from '#lib/ui/studio/StudioApp.svelte';
 	import sliceDocument from '../../tests/fixtures/scenes/phase1-slice.eduscene.json';
 
-	const registry = createCoreRegistry();
+	const registry = createDefaultRegistry();
 	const loading = browser
 		? (async () => {
 				const fonts = await loadBrowserFontProvider();

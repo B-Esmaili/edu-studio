@@ -407,7 +407,7 @@ flowchart LR
 | `src/lib/core/scene/**` | `core/ir`, `core/expr`, `core/geometry`, `core/text`, `core/math`, `core/animation`, `core/simulation`, `core/modules` (registry interface) | three, threlte, DOM |
 | `src/lib/core/module/**` | `core/ir`, `core/scene` interfaces, `core/util` | three, DOM |
 | `src/lib/core/i18n/**` | `core/util` | UI, three |
-| `src/lib/modules/**` | `core/**` | `render/**`, `ui/**`, `ai/**`, three |
+| `src/lib/modules/**` | `core/**`, `zod` (prop schemas) | `render/**`, `ui/**`, `ai/**`, three |
 | `src/lib/render/**` | `core/**`, `three`, `@threlte/*`, Svelte | `modules/*` internals beyond registry |
 | `src/lib/ai/**` | `core/**`, `render/**` preview API only (`SceneViewApi`), `zod` for tool schemas, server APIs | three directly |
 | `src/lib/ui/**` | everything in `src/lib`, Svelte | — |

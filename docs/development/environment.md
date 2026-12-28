@@ -1,6 +1,6 @@
 # Development environment
 
-Last update: 2026-12-25
+Last update: 2026-12-28
 
 ## Toolchain
 
@@ -10,7 +10,7 @@ Last update: 2026-12-25
 | SvelteKit / Svelte | 3.2.x / 5.57.x (runes only; server env via `src/env.ts` and `$app/env/private`) |
 | TypeScript | 6.0.x strict |
 | Vite | 8.3.x |
-| Vitest | 5.1.x unit and contract tests (`bun run test`) |
+| Vitest | 5.1.x unit, contract and module example tests (`bun run test`) |
 | Playwright | 1.66.x (`@playwright/test`); browser tests under `tests/visual/` (`bun run test:visual`) |
 | mediabunny | 1.66.8 (runtime dependency; added for the EXPORT-001 pre-spike, used by the export pipeline in P10) |
 
@@ -23,6 +23,8 @@ Visual goldens are generated only in one pinned environment:
 - Record any browser version update together with the golden refresh in the same change.
 
 Golden refresh rule: regenerate reference images only with reviewer approval, and note the reason in the commit message.
+
+Module example smoke renders (`tests/visual/modules.spec.ts`, SDK-003) use the same pinned Chromium + SwiftShader setup. They do not compare against pixel baselines; they check that each example loads in the studio with no issues and captures a non-empty frame.
 
 Note: the `phase1-slice` pixel baseline was refreshed in the Phase 2 UI change (STUDIO-001 debug shell), because the preview area is now narrower than the full viewport.
 
@@ -51,4 +53,5 @@ Scene fonts are self-hosted TTF files in `static/fonts/` and never loaded from t
 - `bun run build` - production build
 - `bunx playwright test --update-snapshots` - refresh Playwright pixel baselines (reviewer approval required)
 - AI provider settings: private SvelteKit environment variables declared in `src/env.ts` (`defineEnvVars`) and read only in server code through `$app/env/private`. Set `AI_API_KEY` (or `OPENAI_API_KEY`), optional `AI_BASE_URL` (or `OPENAI_BASE_URL`) and optional `AI_MODEL` in `.env` / `.env.local` for development, or in the server environment for production. Without a key, `/api/ai/chat` returns 503 `AI_PROVIDER_NOT_CONFIGURED`. Never put a key in a public variable. See `docs/spike-1-export.md` for export notes
-- CI runs check, unit and visual jobs (`.github/workflows/ci.yml`).
+- Module SDK gates: `bunx vitest run tests/contracts tests/modules tests/unit/module` (docs completeness, example gate, registry and sample module); the `modules` CI job runs `bunx vitest run tests/modules`. Module author guide: `docs/modules/module-author-guide.md`
+- CI runs check, unit, modules and visual jobs (`.github/workflows/ci.yml`).
