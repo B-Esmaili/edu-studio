@@ -21,7 +21,7 @@ import {
 import { resolveLocalizedText, type NormalizedNode } from './normalize.ts';
 import type { CompiledScene } from './compile.ts';
 import type { GeometrySpec, ParameterDef, Space, TextDirection } from '../ir/types.ts';
-import type { ModuleRegistry } from '../module/sdk.ts';
+import type { ModuleRegistry, SimValue } from '../module/sdk.ts';
 import type {
 	CameraState,
 	FrameState,
@@ -30,8 +30,10 @@ import type {
 	RenderItem,
 	ResolvedLight,
 	ResolvedMaterial,
+	SimSnapshot,
 	TextPlacement
 } from './frame.ts';
+import { evaluateSimulations, lookupOutputPath, lookupSimOutput, simOutputsById } from './simulate.ts';
 import type { TextBox, TextTypography } from './frameTypes.ts';
 import type { FontProvider, TextLayoutInput } from '../text/types.ts';
 import { LayoutCache, layoutTextCached } from '../text/cache.ts';
@@ -55,6 +57,8 @@ export interface EvaluateOptions {
 	layoutCache?: LayoutCache;
 	/** Optional shared geometry build cache for morph compatibility checks. */
 	geometryBuildCache?: GeometryBuildCache;
+	/** Precomputed simulation snapshots (runtime runner). Without it, simulations run once here. */
+	sim?: Record<string, SimSnapshot>;
 }
 
 /** Layout input for a resolved text placement (shared by evaluate, overlay and preview). */
@@ -285,6 +289,15 @@ function resolveBindings(
 	depth = 0
 ): unknown {
 	if (depth > 32 || value === null || typeof value !== 'object') return value;
+	if (isRecord(value) && isRecord(value.$sim)) {
+		const binding = value.$sim;
+		const simId = typeof binding.sim === 'string' ? binding.sim : null;
+		const path = typeof binding.path === 'string' ? binding.path : null;
+		const outputs = isRecord(env.sim) ? (env.sim as Record<string, Record<string, SimValue>>) : null;
+		if (simId === null || path === null || outputs === null) return value;
+		const resolved = lookupOutputPath(outputs[simId], path);
+		return resolved === undefined ? value : resolved;
+	}
 	if (isRecord(value) && value.$sim !== undefined) return value;
 	if (isExprString(value)) {
 		const compiled = compileExpression(value.$expr, { functionLookup });
@@ -549,6 +562,7 @@ export function evaluateFrame(
 	const contentLocale = opts.contentLocale ?? compiled.contentLocale;
 	const registry = opts.registry;
 	const functionLookup = (name: string) => registry?.getExpressionFunction(name);
+	const simSnapshots = opts.sim ?? evaluateSimulations(compiled, safeTime, params, registry);
 	const definitions = compiled.definitions;
 	const buildOptions = createGeometryBuildOptions(registry);
 	const buildCache = opts.geometryBuildCache ?? createGeometryBuildCache();
@@ -605,7 +619,8 @@ export function evaluateFrame(
 		params,
 		time: safeTime,
 		duration: compiled.duration,
-		node: snapshots
+		node: snapshots,
+		sim: simOutputsById(simSnapshots)
 	};
 
 	const opStates = new Map<string, NodeOpState>();
@@ -961,7 +976,8 @@ export function evaluateFrame(
 					duration: compiled.duration,
 					props: nodeValues.props,
 					params,
-					sim: () => undefined
+					sim: (simId: string, path: string): SimValue | undefined =>
+						lookupSimOutput(simSnapshots, simId, path)
 				});
 				for (const derived of derivedItems) {
 					if (!derived.geometry) continue;
@@ -1334,7 +1350,7 @@ export function evaluateFrame(
 		camera,
 		lights,
 		items,
-		sim: {},
+		sim: simSnapshots,
 		stats: { items: items.length, glyphs, instances, missingGlyphs },
 		background: compiled.settings.background,
 		width: compiled.settings.width,

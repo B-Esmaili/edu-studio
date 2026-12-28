@@ -2,7 +2,16 @@
 // Renderers read FrameState only; they never read the document or run animation math.
 
 import type { GeometrySpec, MathSource, Space, TextDirection } from '../ir/types.ts';
+import type { SimValue } from '../module/sdk.ts';
 import type { PartEffects } from '../math/parts.ts';
+
+export interface SimSnapshot {
+	simId: string;
+	step: number;
+	time: number;
+	paramsHash: string;
+	outputs: Record<string, SimValue>;
+}
 import type { TextBox, TextTypography } from './frameTypes.ts';
 
 export type { TextBox };
@@ -133,7 +142,7 @@ export interface FrameState {
 	camera: CameraState;
 	lights: ResolvedLight[];
 	items: RenderItem[];
-	sim: Record<string, unknown>;
+	sim: Record<string, SimSnapshot>;
 	stats: { items: number; glyphs: number; instances: number; missingGlyphs: number };
 	background: string;
 	width: number;

@@ -2103,7 +2103,7 @@ Mathematics is the first full domain module and the reference implementation of 
 | **Vectors** | `math.vector`, `math.vectorSum` (tip-to-tail), `math.projection` (vector + dashed drop line + right-angle mark), `math.rightAngle`, `math.vectorField` | `add`, `sub`, `scale`, `dot`, `cross`, `length`, `normalize`, `project`, `reject`, `angleBetween`, `rotate` | MVP (vector, vectorSum, projection, rightAngle), field later |
 | **Functions** | `math.functionGraph` (y = f(x), draw by x), `math.parametricCurve`, `math.polarCurve`, `math.piecewiseGraph` (multiple segments), `math.surface3d` | `sample`: internal per-graph evaluator; no function-valued expressions | v0: functionGraph, parametric, polar |
 | **Calculus** | `math.tangent` (point + slope follows x), `math.secant`, `math.integralRegion` (area + Riemann rectangles), `math.riemannSum`, `math.slopeField`, `math.limitTable` | numeric helper `nDeriv` only inside calculus evaluators | v0: tangent, integralRegion, riemannSum; ODE later |
-| **Differential equations** | simulation type `math.ode` (fixed-step Euler/RK4 on an expression), `math.slopeField` bound to it | — | Phase 6+ |
+| **Differential equations** | simulation type `math.ode` (fixed-step Euler/RK4 on an expression), `math.slopeField` bound to it | — | v0 done (MATH-008) |
 | **Linear algebra** | `math.matrix` (values, brackets, row/column highlight), `math.linearTransform` (warped grid + basis vectors + tracked points) | `det2`, `det3`, `matVec`, `matMul`, `transpose`, `identity`, `eigen2` (2×2 only, returns values and vectors as numbers) | v0: matrix, linearTransform (2D), det/matVec/matMul/transpose/identity/eigen2 |
 | **Trigonometry** | `math.unitCircle`, `math.angleArc` | `deg`, `rad`, `sin/cos/tan` (built-in) | v0: unitCircle, angleArc |
 | **Complex numbers** | `math.complexPlane`, `math.complexNumber` (point from a+bi), `math.complexTransform` | `re`, `im`, `abs`, `arg`, `conj` | later |
@@ -2138,14 +2138,16 @@ Expression helpers available in MVP: `add`, `sub`, `scale`, `dot`, `cross`, `len
 - **Statistics and random.** `random(seed)` and noise functions are deterministic. Distribution shading reuses the integral region evaluator.
 - **Numbers.** No symbolic algebra, no arbitrary TeX semantics, no units rewriting. TeX is a rendering format; structure comes from node types and expressions.
 
-### 15.4a Implemented v0 contract notes (Phase 7, MATH-003..005)
+### 15.4a Implemented v0 contract notes (Phase 7, MATH-003..008)
 
 - Module `math` version `0.1.0`, depends on `core`. Expansion nodes: `math.axes`, `math.numberLine`, `math.vector`, `math.vectorSum`, `math.projection`, `math.rightAngle`, `math.matrix`. Evaluator nodes: `math.functionGraph`, `math.tangent`, `math.integralRegion`, `math.riemannSum`, `math.linearTransform`. Details in `docs/modules/math.md`.
 - Derived nodes of an expansion read the authored props with `$expr` bindings (`node["id"].props.<name>`), so property tracks on the authored node reach the expansion. If an optional prop is absent at compile time its fallback is baked into the expansion.
 - `math.matrix` cells are static numbers in v0 (formatted with the document locale and digits); bindable cells and row/column highlight parts are deferred.
 - Function strings (`of`, `derivative`) are expressions in `x` compiled per evaluation with the built-in functions plus the math module functions. `math.functionGraph` splits a curve when a step exceeds `jumpThreshold` times a robust y range (5th to 95th percentile, at least 1).
 - Expression functions: `deg`, `rad`, `reject`, `angleBetween`, `midpoint`, `rotate` (z axis), `det2` (two vec2 rows or 4 numbers), `det3` (three vec3 rows or 9 numbers), `matVec` (rows then vector, 2D or 3D). Size-polymorphic functions declare `returns: 'unknown'` so vec2 and vec3 results both type-check. `matMul` and `transpose` accept rows of a 2x2 or 3x3 matrix (or 4 / 9 numbers for `transpose`); `identity` takes the size 2 or 3; `eigen2` takes a 2x2 matrix and returns `[[lambda1, lambda2], vector1, vector2]` with unit eigenvectors and `NaN` for complex eigenvalues. Matrix results are nested arrays of numbers that expressions index (`matMul(...)[0]`), because the expression value type has no matrix form.
-- MATH-006 evaluator nodes: `math.parametricCurve` (`x`, `y` in `t`), `math.polarCurve` (`r` in `theta`), `math.unitCircle` (`radius`, bindable `angle`, radius line and dashed sine/cosine projections), `math.angleArc` (`at`, `radius`, `from`, `to`, optional rays) and `math.vectorField` (`fx`, `fy` in `x` and `y`, `nx` × `ny` arrows at cell centers, optional `normalize`). Parametric and polar curves split on non-finite samples and on steps larger than `jumpThreshold` times the larger 5th-95th percentile span of x and y (at least 1). All items lie in the XY plane.
+- MATH-006 evaluator nodes: `math.parametricCurve` (`x`, `y` in `t`), `math.polarCurve` (`r` in `theta`), `math.unitCircle` (`radius`, bindable `angle`, radius line and dashed sine/cosine projections, optional `showPoint`), `math.angleArc` (`at`, `radius`, `from`, `to`, optional rays) and `math.vectorField` (`fx`, `fy` in `x` and `y`, `nx` × `ny` arrows at cell centers, optional `normalize`). Parametric and polar curves split on non-finite samples and on steps larger than `jumpThreshold` times the larger 5th-95th percentile span of x and y (at least 1). All items lie in the XY plane.
+- MATH-007 examples: `math.vector-projection`, `math.unit-circle`, `math.polar-curves` and `math.vector-field` (EN/FA). Math AI eval fixtures `en-math-unit-circle`, `fa-math-curves`, `en-vector-projection`, `fa-vector-projection` and `en-math-graph-matrix` use a small fixture math module (`ai/evals/fixtureRegistry.ts`) and also run against the real app registry in `tests/unit/ai/evals.test.ts`. The vector projection fixtures keep `$expr` bindings from the projection node to the vector nodes; the test also evaluates the runtime to check the projected point. Fixtures may list required `modules` for the default blank document (`ai/evals/runner.ts`).
+- MATH-008: `math.ode` simulation (`fx`, `fy` in `x`, `y`, `t`; `x0`, `y0`; `method` `rk4` default or `euler`; outputs `x`, `y`, `t`, `position`) and `math.slopeField` evaluator node (unit direction arrows by default, optional `point` bound to a simulation). Core simulation stepping lives in `core/scene/simulate.ts`: fixed steps from absolute time (`floor(t / dt)` capped at `maxSteps`), checkpoints every `checkpointEvery` steps cached per simulation and parameter hash, non-finite steps freeze the state. `evaluateFrame` resolves `$sim` bindings and `sim["id"]` expressions from `FrameState.sim`, passes an output lookup to evaluator nodes, and fills `FrameState.sim` snapshots `{ simId, step, time, paramsHash, outputs }`. `runtime.inspectSimulations(time, params)` returns those snapshots.
 
 ### 15.5 Vector projection example (MVP target)
 
@@ -2757,9 +2759,9 @@ flowchart LR
 | **P4** (done 2026-12-26: GEOM-001..007, RENDER-007) | M2 | Geometry composition engine | Curves, extrusion (earcut) rendered, instancing, `core.repeat`, caching/disposal, budgets; text mesh moved to neutral extrusion; golden geometry tests | Neutral extrusion correctness vs Three.js results |
 | **P5** (done 2026-12-27: ANIM-003..007, PERF-002) | M3 | Animation engine | Tracks, keys, groups, easing, camera focus, conflicts; `evaluate(t)` deterministic tests pass; timeline scrub UI shows correct frames | Conflict semantics, camera framing bounds |
 | **P6** | M11 (core) | Presentation, math layout, text reveal | Labels, captions, callouts, measurements, legends work EN/FA; MATH-001 decision recorded and applied; equations render in overlay and 3D; reveal keeps Persian joining; Persian golden gallery reviewed | Math backend choice and SVG/path conversion |
-| **P7** | M4, MVP | Math module v0 | Vector projection demo produced by AI in EN and FA: axes, vectors, projection, labels, animations; graphs, tangent, integral, matrix, linear transform examples pass; module examples CI green | Evaluator nodes (graphs, transforms) and parameterizations |
+| **P7** (done 2026-12-28: MATH-003..008, four examples, five math AI eval fixtures, 590 unit tests) | M4, MVP | Math module v0 | Vector projection demo produced by AI in EN and FA: axes, vectors, projection, labels, animations; graphs, tangent, integral, matrix, linear transform examples pass; module examples CI green | Evaluator nodes (graphs, transforms) and parameterizations |
 | **P8** | M5 | Module SDK hardening | A second module (a small internal `sample` module) registers without touching core; dependency/conflict errors tested; docs generated; capability catalog complete; example CI gates | Deciding what is public API |
-| **P9** | M7 | Interactions and simulation | Sliders, toggles, drag, buttons drive a demo; fixed-step simulation with checkpoints passes determinism tests; live vs evaluated states match at same t | Live/evaluate equivalence, checkpoint invalidation |
+| **P9** | M7 | Interactions and simulation | Sliders, toggles, drag, buttons drive a demo; fixed-step simulation with checkpoints passes determinism tests; live vs evaluated states match at same t (basic stepping and checkpoints landed in P7 with MATH-008; P9 adds interactions, more simulation types and resets) | Live/evaluate equivalence, checkpoint invalidation |
 | **P10** | M8 | Video export | 1080p MP4 (or WebM fallback) with Persian text, math and animation matches preview frames within threshold; progress and cancel; presets 24/30/60 fps | Codec support, frame capture at exact size |
 | **P11** | M9 | Physics module | Kinematics, forces, waves, optics, fields examples; one simulated system (spring or pendulum); rigid bodies only if PHYS-001 passes | Determinism of third-party physics |
 | **P12** | Domain milestones | CS → Chemistry → Biology → Engineering | Each module: capability catalog, docs, examples, visual tests, AI can generate a lesson in EN and FA | Domain data/assets and scope creep |
@@ -2855,9 +2857,9 @@ Milestones are defined by **demonstrable functionality**, not by merged code. Ea
 | M1 | Scene graph renders through Threlte | P1, P2 | P0 |
 | M2 | Complex geometry can be composed | P4 | M1 |
 | M3 | Deterministic animation timeline works | P5 | M1 |
-| M4 | Mathematics visualizations work | P6, P7 | M2, M3, P3 |
+| M4 | Mathematics visualizations work (done 2026-12-28) | P6, P7 | M2, M3, P3 |
 | M5 | Domain modules register independently | P8 | M4 |
-| M6 | AI generates scenes through structured tools | P3 (v0), P7 (complete) | M1 |
+| M6 | AI generates scenes through structured tools (complete 2026-12-28 with P7 math eval fixtures) | P3 (v0), P7 (complete) | M1 |
 | M7 | Interactive demonstrations work | P9 | M3, M6 |
 | M8 | Video export works | P10 | M3, M7 |
 | M9 | Physics module works | P11 | M2, M3, M7, M8 |
@@ -3087,7 +3089,9 @@ Every task below has a unique ID, a phase, dependencies and a size (S ≤ 0.5 da
 | MATH-005 | Math module: matrix, linearTransform, det/matVec | MATH-003 | M | P7 |
 | MATH-006 | Math module: parametric/polar curves, unitCircle, angleArc | MATH-004 | M | P7 |
 | MATH-007 | Math examples + vector projection document (en/fa) + AI eval fixtures | MATH-003, AI-006 | M | P7 |
-| MATH-008 | `math.ode` simulation + slopeField | MATH-004, INTERACT-004 | M | P9 |
+| MATH-008 | `math.ode` simulation + slopeField | MATH-004, INTERACT-004 | M | P7 (pulled forward from P9) |
+
+MATH-003..008 are done and tested (section 15.4a, `docs/roadmap/status.md`). MATH-008 does not depend on INTERACT-004 yet because the simulation pulls parameters from the document.
 
 **SDK / AI**
 
@@ -3654,7 +3658,7 @@ If time is short, cut STUDIO-001 polish and I18N-002/003, not PERSIAN-001, RENDE
 8. **Animation engine** (ANIM-002..007): easing, conflicts, camera, draw/create/destroy, playback controller. Closes M3.
 9. **Presentation, text wrap and bilingual polish** (TEXT-004/005/009, I18N-002/003, presentation nodes, RENDER-009).
 10. **Math layout spike and engine** (MATH-001/002, TEXT-008, ANIM-008). Decide the backend before math module breadth.
-11. **Math module v0 and vector projection MVP** (MATH-003..007, AI eval fixtures). Closes M4 and M6.
+11. **Math module v0 and vector projection MVP** (MATH-003..008, AI eval fixtures). Done 2026-12-28. Closes M4 and M6.
 12. **Module SDK hardening** (SDK-002..005 + a second module). Closes M5.
 13. **Interactions and simulation** (INTERACT-001..005). Closes M7.
 14. **Video export** (EXPORT-002..006, STUDIO-007). Closes M8.

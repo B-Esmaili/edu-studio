@@ -1,0 +1,108 @@
+{
+  "id": "fa-vector-projection",
+  "title": "Persian: vector projection onto b",
+  "locale": "fa",
+  "modules": [
+    { "id": "core", "range": "^1.0.0" },
+    { "id": "math", "range": "^0.1.0" }
+  ],
+  "prompt": "تصویر بردار a = (4, 3) را روی بردار b = (4, 1) روی محورها از 0 تا 6 و 0 تا 5 نشان بده، تصویر را به گره‌های بردار متصل کن و یک توضیح کوتاه فارسی اضافه کن.",
+  "script": [
+    [
+      {
+        "type": "toolCall",
+        "id": "call_1",
+        "name": "apply_patch",
+        "arguments": {
+          "baseRevision": 1,
+          "ops": [
+            {
+              "op": "addNode",
+              "node": {
+                "id": "axes",
+                "type": "math.axes",
+                "props": { "span": [0, 6, 0, 5], "step": 1 }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "vec-b",
+                "type": "math.vector",
+                "props": { "start": [0, 0, 0], "end": [4, 1, 0], "label": "b" },
+                "material": { "color": "#60a5fa" }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "vec-a",
+                "type": "math.vector",
+                "props": { "start": [0, 0, 0], "end": [4, 3, 0], "label": "a" },
+                "material": { "color": "#f87171" }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "proj",
+                "type": "math.projection",
+                "props": {
+                  "vector": { "$expr": "node[\"vec-a\"].props.end" },
+                  "onto": { "$expr": "node[\"vec-b\"].props.end" },
+                  "color": "#34d399"
+                }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "label-proj",
+                "type": "core.text",
+                "props": {
+                  "text": {
+                    "localized": {
+                      "en": { "text": "projection of a onto b" },
+                      "fa": { "text": "تصویر a روی b" }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "caption",
+                "type": "core.text",
+                "props": {
+                  "text": {
+                    "localized": {
+                      "en": { "text": "The projection keeps the part of a along b." },
+                      "fa": { "text": "تصویر، بخشی از بردار a را که در راستای b است نگه می‌دارد." }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      { "type": "done", "stopReason": "tool_calls" }
+    ],
+    [
+      { "type": "text", "delta": "محورها، بردارهای a و b، تصویر متصل به گره‌های بردار و توضیح فارسی را اضافه کردم." },
+      { "type": "done", "stopReason": "stop" }
+    ]
+  ],
+  "assertions": [
+    { "type": "stopReason", "value": "final" },
+    { "type": "noErrorIssues" },
+    { "type": "nodeCount", "nodeType": "math.axes", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "math.vector", "min": 2, "max": 2 },
+    { "type": "nodeCount", "nodeType": "math.projection", "min": 1, "max": 1 },
+    { "type": "textContains", "locale": "fa", "value": "تصویر a روی b" },
+    { "type": "toolUsed", "name": "apply_patch" },
+    { "type": "maxTurns", "value": 2 },
+    { "type": "maxToolCalls", "value": 2 }
+  ]
+}

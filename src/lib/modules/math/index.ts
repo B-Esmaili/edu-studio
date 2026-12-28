@@ -1,16 +1,18 @@
-// Mathematics module v0 (Phase 7, MATH-003..006): coordinate systems, vectors,
+// Mathematics module v0 (Phase 7, MATH-003..008): coordinate systems, vectors,
 // functions, parametric and polar curves, calculus, linear algebra,
-// trigonometry and vector fields. Depends on core only. Every node type is
-// either a declarative expansion or a pure evaluator; there is no
-// module-specific renderer path.
+// trigonometry, vector fields, slope fields and the ODE simulation. Depends on
+// core only. Every node type is either a declarative expansion or a pure
+// evaluator; there is no module-specific renderer path.
 
 import { defineModule } from '../../core/module/sdk.ts';
 import { mathEvaluatorNodes } from './evaluators.ts';
 import { mathExpansionNodes } from './expansion.ts';
 import { mathFunctions } from './expressions.ts';
 import { mathExamples } from './example.ts';
+import { mathOdeSimulation } from './ode.ts';
 
 export const mathNodes = [...mathExpansionNodes, ...mathEvaluatorNodes];
+export const mathSimulations = [mathOdeSimulation];
 
 export const mathDocs: Record<string, string> = {
 	'math.axes':
@@ -47,6 +49,10 @@ export const mathDocs: Record<string, string> = {
 		'# math.angleArc\nProps: at (vec3, default [0, 0, 0]), radius (bindable, default 0.8), from (bindable radians, default 0), to (bindable radians, default pi/2), samples (default 32), showRays (default false), color, lineWidth. Returns one arc polyline in the XY plane and optional ray lines from the vertex to each arc end. The arc runs from `from` to `to` in that order.',
 	'math.vectorField':
 		'# math.vectorField\nProps: fx and fy (expressions in x and y), domain [x0, x1, y0, y1] (default [-3, 3, -3, 3]), nx (1..24, default 9), ny (1..24, default 9), scale (bindable, default 0.35), normalize (default false), color, shaftRadius, headRadius, headLength. Returns one arrow item per grid cell at cell centers; zero and invalid vectors are skipped.',
+	'math.slopeField':
+		'# math.slopeField\nProps: fx and fy (expressions in x and y), domain [x0, x1, y0, y1] (default [-3, 3, -3, 3]), nx (1..24, default 11), ny (1..24, default 11), scale (bindable, default 0.35), normalize (default true: unit direction arrows), point (vec3, bound to a simulation with { "$sim": { "sim": "ode", "path": "position" } }), pointRadius (default 0.08), color, pointColor (default #fbbf24), shaftRadius, headRadius, headLength. Returns one arrow item per grid cell at cell centers plus an optional point item for the bound state; zero and invalid vectors are skipped.',
+	'math.ode':
+		'# math.ode\nSimulation type. Params: fx and fy (expressions in x, y and t for dx/dt and dy/dt), x0 (default 0), y0 (default 0), method (euler | rk4, default rk4). Default dt 1/60. Outputs: x, y, t, position ([x, y, 0]). Step count comes from absolute time floor(t / dt), capped at maxSteps; checkpoints every checkpointEvery steps.',
 	'math.deg': '# math.deg\nConvert radians to degrees.',
 	'math.rad': '# math.rad\nConvert degrees to radians.',
 	'math.reject': '# math.reject\nreject(a, b): component of vector a perpendicular to b (a - project(a, b)). Works on vec2 and vec3.',
@@ -74,11 +80,12 @@ export function mathModule() {
 			version: '0.1.0',
 			title: 'Mathematics',
 			titleFa: 'ریاضی',
-			summary: 'Math vocabulary: axes, number line, vectors, projections, function graphs, parametric and polar curves, calculus regions, matrices, linear transforms, unit circle, angle arcs and vector fields.',
+			summary: 'Math vocabulary: axes, number line, vectors, projections, function graphs, parametric and polar curves, calculus regions, matrices, linear transforms, unit circle, angle arcs, vector fields, slope fields and the ODE simulation.',
 			dependencies: { core: '^1.0.0' },
 			namespace: 'math'
 		},
 		nodes: mathNodes,
+		simulations: mathSimulations,
 		expressions: mathFunctions,
 		examples: mathExamples,
 		docs: mathDocs

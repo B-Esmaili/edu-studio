@@ -6,10 +6,15 @@
 // run without the scene/runtime modules.
 
 import { z } from 'zod';
-import { LocalizedTextSchema, Vec3Schema } from '../../core/ir/schema.ts';
+import {
+	BindableNumberSchema,
+	BindableVec3Schema,
+	LocalizedTextSchema,
+	Vec3Schema
+} from '../../core/ir/schema.ts';
 import type { SceneDocument } from '../../core/ir/types.ts';
 import { createRegistry } from '../../core/module/registry.ts';
-import { defineModule, type ModuleRegistry } from '../../core/module/sdk.ts';
+import { defineModule, type ModuleRegistry, type NodeTypeDef } from '../../core/module/sdk.ts';
 
 export const FIXTURE_ENV = { engineVersion: '0.0.1', irVersion: 1 } as const;
 
@@ -149,6 +154,219 @@ export function fixtureCoreModule() {
 	});
 }
 
+/** Minimal math vocabulary for math eval fixtures (mirrors the math module props used). */
+export function fixtureMathModule() {
+	return defineModule({
+		manifest: {
+			id: 'math',
+			version: '0.1.0',
+			title: 'Mathematics (fixture)',
+			summary: 'Math nodes used by the AI eval fixtures',
+			dependencies: { core: '^1.0.0' },
+			namespace: 'math'
+		},
+		nodes: [
+			{
+				id: 'math.axes',
+				title: 'Axes',
+				summary: '2D coordinate axes with ticks and labels.',
+				tags: ['math', 'axes'],
+				schema: z.strictObject({
+					span: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+					step: z.number().positive().optional(),
+					labels: z.boolean().optional(),
+					grid: z.boolean().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'math.unitCircle',
+				title: 'Unit circle',
+				summary: 'Circle with radius line, angle point and projections.',
+				tags: ['math', 'trigonometry', 'circle'],
+				animatable: ['props.radius', 'props.angle'],
+				schema: z.strictObject({
+					radius: z.number().positive().optional(),
+					angle: z.number().optional(),
+					showRadius: z.boolean().optional(),
+					showProjections: z.boolean().optional(),
+					showPoint: z.boolean().optional(),
+					samples: z.number().int().min(8).max(512).optional(),
+					color: z.string().optional(),
+					pointColor: z.string().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'math.angleArc',
+				title: 'Angle arc',
+				summary: 'Arc from one angle to another around a vertex.',
+				tags: ['math', 'angle', 'arc'],
+				animatable: ['props.at', 'props.radius', 'props.from', 'props.to'],
+				schema: z.strictObject({
+					at: Vec3Schema.optional(),
+					radius: z.number().positive().optional(),
+					from: z.number().optional(),
+					to: z.number().optional(),
+					samples: z.number().int().min(2).max(2048).optional(),
+					showRays: z.boolean().optional(),
+					color: z.string().optional(),
+					lineWidth: z.number().positive().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'math.polarCurve',
+				title: 'Polar curve',
+				summary: 'Plots r(theta) in the XY plane.',
+				tags: ['math', 'curve', 'polar'],
+				schema: z.strictObject({
+					r: z.string().min(1),
+					range: z.tuple([z.number(), z.number()]).optional(),
+					samples: z.number().int().min(2).max(2048).optional(),
+					closed: z.boolean().optional(),
+					jumpThreshold: z.number().positive().optional(),
+					color: z.string().optional(),
+					lineWidth: z.number().positive().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'math.vectorField',
+				title: 'Vector field',
+				summary: 'Grid of arrows for a 2D vector field.',
+				tags: ['math', 'vector', 'field'],
+				schema: z.strictObject({
+					fx: z.string().min(1),
+					fy: z.string().min(1),
+					domain: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+					nx: z.number().int().min(1).max(24).optional(),
+					ny: z.number().int().min(1).max(24).optional(),
+					scale: z.number().optional(),
+					normalize: z.boolean().optional(),
+					color: z.string().optional(),
+					shaftRadius: z.number().positive().optional(),
+					headRadius: z.number().positive().optional(),
+					headLength: z.number().positive().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'math.vector',
+				title: 'Vector',
+				summary: 'Arrow from start to end with an optional label.',
+				tags: ['math', 'vector'],
+				animatable: ['props.start', 'props.end', 'props.labelOffset'],
+				schema: z.strictObject({
+					start: BindableVec3Schema.optional(),
+					end: BindableVec3Schema,
+					label: LocalizedTextSchema.optional(),
+					labelOffset: BindableVec3Schema.optional(),
+					labelSize: z.number().positive().optional(),
+					shaftRadius: z.number().positive().optional(),
+					headRadius: z.number().positive().optional(),
+					headLength: z.number().positive().optional(),
+					flat: z.boolean().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'math.projection',
+				title: 'Projection',
+				summary: 'Projection of a vector onto another vector with a drop line and mark.',
+				tags: ['math', 'vector', 'projection'],
+				animatable: ['props.vector', 'props.onto', 'props.color'],
+				schema: z.strictObject({
+					vector: BindableVec3Schema,
+					onto: BindableVec3Schema,
+					color: z.string().optional(),
+					showDrop: z.boolean().optional(),
+					markSize: z.number().positive().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'math.functionGraph',
+				title: 'Function graph',
+				summary: 'Plots y = f(x) over a domain.',
+				tags: ['math', 'function', 'graph'],
+				animatable: ['props.of', 'props.domain', 'props.samples', 'props.color'],
+				schema: z.strictObject({
+					of: z.string().min(1),
+					domain: z.tuple([BindableNumberSchema, BindableNumberSchema]).optional(),
+					samples: z.number().int().min(2).max(2048).optional(),
+					color: z.string().optional(),
+					lineWidth: z.number().positive().optional(),
+					jumpThreshold: z.number().positive().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'math.tangent',
+				title: 'Tangent line',
+				summary: 'Tangent line and point at x = at.',
+				tags: ['math', 'tangent', 'derivative'],
+				animatable: ['props.of', 'props.at', 'props.derivative', 'props.length'],
+				schema: z.strictObject({
+					of: z.string().min(1),
+					at: BindableNumberSchema.optional(),
+					derivative: z.string().min(1).optional(),
+					length: BindableNumberSchema.optional(),
+					h: z.number().positive().optional(),
+					pointRadius: z.number().positive().optional(),
+					lineColor: z.string().optional(),
+					pointColor: z.string().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'math.matrix',
+				title: 'Matrix',
+				summary: 'Grid of numbers with brackets.',
+				tags: ['math', 'matrix'],
+				animatable: ['props.values'],
+				schema: z.strictObject({
+					values: z.array(z.array(z.number()).min(1)).min(1).max(8),
+					decimals: z.number().int().min(0).max(6).optional(),
+					cellWidth: z.number().positive().optional(),
+					cellHeight: z.number().positive().optional(),
+					fontSize: z.number().positive().optional(),
+					bracketWidth: z.number().positive().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'math.linearTransform',
+				title: 'Linear transform',
+				summary: 'Warped grid, basis vectors and tracked points for a 2x2 matrix.',
+				tags: ['math', 'linear-algebra', 'transform'],
+				animatable: ['props.matrix', 'props.range', 'props.points'],
+				schema: z.strictObject({
+					matrix: z.tuple([BindableNumberSchema, BindableNumberSchema, BindableNumberSchema, BindableNumberSchema]).optional(),
+					range: BindableNumberSchema.optional(),
+					step: z.number().positive().optional(),
+					showGrid: z.boolean().optional(),
+					showBasis: z.boolean().optional(),
+					points: z.array(z.tuple([z.number(), z.number()])).max(64).optional(),
+					gridColor: z.string().optional(),
+					xColor: z.string().optional(),
+					yColor: z.string().optional(),
+					pointRadius: z.number().positive().optional(),
+					pointColor: z.string().optional()
+				}) as unknown as NodeTypeDef['schema']
+			}
+		],
+		docs: {
+			'math.axes': '# math.axes\nProps: span, step, labels, grid.',
+			'math.unitCircle': '# math.unitCircle\nProps: radius, angle, showRadius, showProjections, showPoint, samples.',
+			'math.angleArc': '# math.angleArc\nProps: at, radius, from, to, samples, showRays.',
+			'math.polarCurve': '# math.polarCurve\nProps: r, range, samples, closed.',
+			'math.vectorField': '# math.vectorField\nProps: fx, fy, domain, nx, ny, scale, normalize.',
+			'math.vector': '# math.vector\nProps: start, end, label, labelOffset, flat.',
+			'math.projection': '# math.projection\nProps: vector, onto, color, showDrop, markSize.',
+			'math.functionGraph': '# math.functionGraph\nProps: of, domain, samples, color, lineWidth, jumpThreshold.',
+			'math.tangent': '# math.tangent\nProps: of, at, derivative, length, pointRadius.',
+			'math.matrix': '# math.matrix\nProps: values, decimals, cellWidth, cellHeight, fontSize.',
+			'math.linearTransform': '# math.linearTransform\nProps: matrix, range, step, showGrid, showBasis, points.'
+		}
+	});
+}
+
 export function createFixtureRegistry(): ModuleRegistry {
 	return createRegistry([fixtureCoreModule()], FIXTURE_ENV);
+}
+
+/** Fixture registry with the core and fixture math modules (for math fixtures). */
+export function createMathFixtureRegistry(): ModuleRegistry {
+	return createRegistry([fixtureCoreModule(), fixtureMathModule()], FIXTURE_ENV);
 }

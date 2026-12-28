@@ -8,7 +8,7 @@ import { compileScene } from '../../../src/lib/core/scene/compile.ts';
 import { validateDocument } from '../../../src/lib/core/scene/validate.ts';
 import { createDemoDocument } from '../../../src/lib/modules/core/index.ts';
 import { createAppRegistry, createVectorProjectionDocument } from '../../../src/lib/modules/index.ts';
-import { mathModule, mathNodes } from '../../../src/lib/modules/math/index.ts';
+import { mathModule, mathNodes, mathExamples } from '../../../src/lib/modules/math/index.ts';
 import { compileExpression, evaluateExpression } from '../../../src/lib/core/expr/index.ts';
 import type { SceneDocument } from '../../../src/lib/core/ir/types.ts';
 
@@ -1056,6 +1056,7 @@ describe('module registration, docs and example', () => {
 				'math.projection',
 				'math.riemannSum',
 				'math.rightAngle',
+				'math.slopeField',
 				'math.tangent',
 				'math.unitCircle',
 				'math.vector',
@@ -1138,8 +1139,57 @@ describe('module registration, docs and example', () => {
 		expect(itemOf(fa.items, 'caption/text').text!.dir).toBe('rtl');
 	});
 
+	it('validates, compiles and evaluates all math example documents', () => {
+		expect(mathExamples.map((example) => example.id)).toEqual([
+			'vector-projection',
+			'unit-circle',
+			'polar-curves',
+			'vector-field'
+		]);
+		const expectedKeys: Record<string, string[]> = {
+			'vector-projection': ['axes/axis-x', 'vec-a/arrow', 'proj/projected', 'caption/text'],
+			'unit-circle': [
+				'axes/axis-x',
+				'circle/circle',
+				'circle/radius',
+				'circle/point',
+				'arc/arc',
+				'arc/ray-start',
+				'caption/text'
+			],
+			'polar-curves': ['axes/axis-x', 'rose/curve-0', 'spiral/curve-0', 'caption/text'],
+			'vector-field': ['axes/axis-x', 'field/arrow-3-4', 'path/curve-0', 'caption/text']
+		};
+		for (const example of mathExamples) {
+			const validation = validateDocument(example.document, { registry: REGISTRY });
+			expect(validation.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+			const compiled = compileScene(example.document, { registry: REGISTRY });
+			expect(compiled.ok).toBe(true);
+			const rt = createSceneRuntime(example.document, { registry: REGISTRY });
+			const state = rt.evaluate(2.8);
+			const keys = state.items.map((item) => item.key);
+			expect(keys).toEqual(expect.arrayContaining(expectedKeys[example.id]!));
+			const fa = rt.evaluate(2.8, undefined, { contentLocale: 'fa' });
+			expect(itemOf(fa.items, 'caption/text').text!.dir).toBe('rtl');
+		}
+		const unitCircle = mathExamples.find((example) => example.id === 'unit-circle')!;
+		const rt = createSceneRuntime(unitCircle.document, { registry: REGISTRY });
+		const anglePoint = worldPosition(itemOf(rt.evaluate(0).items, 'circle/point'));
+		expect(anglePoint[0]).toBeCloseTo(1, 4);
+		expect(anglePoint[1]).toBeCloseTo(0, 4);
+		const quarter = rt.evaluate(1);
+		const arc = paramsOf(itemOf(quarter.items, 'arc/arc'));
+		expect(arc.points.length).toBeGreaterThan(2);
+		const last = arc.points[arc.points.length - 1] as number[];
+		expect(last[0]).toBeCloseTo(0.35 * Math.cos(Math.PI / 2), 4);
+		expect(last[1]).toBeCloseTo(0.35 * Math.sin(Math.PI / 2), 4);
+	});
+
 	it('includes the math module in the app registry', () => {
 		expect(REGISTRY.listNodeTypes()).toContain('math.vector');
 		expect(REGISTRY.listExamples('vector').some((example) => example.id === 'math.vector-projection')).toBe(true);
+		expect(REGISTRY.listExamples('circle').some((example) => example.id === 'math.unit-circle')).toBe(true);
+		expect(REGISTRY.listExamples('polar').some((example) => example.id === 'math.polar-curves')).toBe(true);
+		expect(REGISTRY.listExamples('field').some((example) => example.id === 'math.vector-field')).toBe(true);
 	});
 });

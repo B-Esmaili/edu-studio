@@ -1,0 +1,97 @@
+{
+  "id": "en-math-graph-matrix",
+  "title": "English: function graph, tangent, matrix and linear transform",
+  "locale": "en",
+  "modules": [
+    { "id": "core", "range": "^1.0.0" },
+    { "id": "math", "range": "^0.1.0" }
+  ],
+  "prompt": "Add axes, the graph of y = x^2 from -2 to 2, a tangent line at x = 1 that moves to x = 0 over 2 seconds, a 2x2 matrix [[1, 2], [3, 4]], and a linear transform for matrix [2, 1, 0, 1] on range 1 with a point at (1, 1).",
+  "script": [
+    [
+      {
+        "type": "toolCall",
+        "id": "call_1",
+        "name": "apply_patch",
+        "arguments": {
+          "baseRevision": 1,
+          "ops": [
+            {
+              "op": "addNode",
+              "node": {
+                "id": "axes",
+                "type": "math.axes",
+                "props": { "span": [-2, 2, -2, 4], "step": 1 }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "graph",
+                "type": "math.functionGraph",
+                "props": { "of": "x^2", "domain": [-2, 2], "samples": 64 }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "tangent",
+                "type": "math.tangent",
+                "props": { "of": "x^2", "at": 1, "length": 1.5 }
+              }
+            },
+            {
+              "op": "addAnimation",
+              "animation": {
+                "id": "tangent-move",
+                "target": "tangent",
+                "kind": "keys",
+                "property": "props.at",
+                "keys": [
+                  { "at": 0, "to": 1 },
+                  { "at": 1, "to": 0 }
+                ],
+                "start": 0,
+                "duration": 2
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "matrix",
+                "type": "math.matrix",
+                "props": { "values": [[1, 2], [3, 4]], "decimals": 0 }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "transform",
+                "type": "math.linearTransform",
+                "props": { "matrix": [2, 1, 0, 1], "range": 1, "step": 1, "points": [[1, 1]] }
+              }
+            }
+          ]
+        }
+      },
+      { "type": "done", "stopReason": "tool_calls" }
+    ],
+    [
+      { "type": "text", "delta": "I added axes, the graph of x^2, a moving tangent line, a 2x2 matrix and a linear transform with a tracked point." },
+      { "type": "done", "stopReason": "stop" }
+    ]
+  ],
+  "assertions": [
+    { "type": "stopReason", "value": "final" },
+    { "type": "noErrorIssues" },
+    { "type": "nodeCount", "nodeType": "math.axes", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "math.functionGraph", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "math.tangent", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "math.matrix", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "math.linearTransform", "min": 1, "max": 1 },
+    { "type": "animationForNodeType", "nodeType": "math.tangent", "property": "props.at" },
+    { "type": "toolUsed", "name": "apply_patch" },
+    { "type": "maxTurns", "value": 2 },
+    { "type": "maxToolCalls", "value": 2 }
+  ]
+}

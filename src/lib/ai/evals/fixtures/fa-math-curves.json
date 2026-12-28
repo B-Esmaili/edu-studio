@@ -1,0 +1,87 @@
+{
+  "id": "fa-math-curves",
+  "title": "Persian: polar curve and vector field",
+  "locale": "fa",
+  "modules": [
+    { "id": "core", "range": "^1.0.0" },
+    { "id": "math", "range": "^0.1.0" }
+  ],
+  "prompt": "محورها را اضافه کن، یک منحنی قطبی و یک میدان برداری چرخشی بساز و یک توضیح فارسی اضافه کن.",
+  "script": [
+    [
+      {
+        "type": "toolCall",
+        "id": "call_1",
+        "name": "apply_patch",
+        "arguments": {
+          "baseRevision": 1,
+          "ops": [
+            {
+              "op": "addNode",
+              "node": {
+                "id": "axes",
+                "type": "math.axes",
+                "props": { "span": [-3, 3, -3, 3], "step": 1 }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "rose",
+                "type": "math.polarCurve",
+                "props": { "r": "2 * cos(3 * theta)", "samples": 256 },
+                "material": { "color": "#f472b6" }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "field",
+                "type": "math.vectorField",
+                "props": {
+                  "fx": "-y",
+                  "fy": "x",
+                  "domain": [-2, 2, -2, 2],
+                  "nx": 5,
+                  "ny": 5,
+                  "normalize": true
+                }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "caption",
+                "type": "core.text",
+                "props": {
+                  "text": {
+                    "localized": {
+                      "en": { "text": "Rose curve and rotation field" },
+                      "fa": { "text": "منحنی گل و میدان برداری چرخشی" }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      { "type": "done", "stopReason": "tool_calls" }
+    ],
+    [
+      { "type": "text", "delta": "محورها، منحنی قطبی، میدان برداری و توضیح فارسی را اضافه کردم." },
+      { "type": "done", "stopReason": "stop" }
+    ]
+  ],
+  "assertions": [
+    { "type": "stopReason", "value": "final" },
+    { "type": "noErrorIssues" },
+    { "type": "nodeCount", "nodeType": "math.axes", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "math.polarCurve", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "math.vectorField", "min": 1, "max": 1 },
+    { "type": "textContains", "locale": "fa", "value": "میدان برداری" },
+    { "type": "toolUsed", "name": "apply_patch" },
+    { "type": "maxTurns", "value": 2 },
+    { "type": "maxToolCalls", "value": 2 }
+  ]
+}

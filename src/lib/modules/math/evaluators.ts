@@ -134,6 +134,26 @@ export const mathVectorFieldSchema = z.strictObject({
 	headLength: z.number().positive().optional()
 });
 
+export const mathSlopeFieldSchema = z.strictObject({
+	fx: z.string().min(1),
+	fy: z.string().min(1),
+	/** [x0, x1, y0, y1] in the XY plane. Default [-3, 3, -3, 3]. */
+	domain: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+	nx: z.number().int().min(1).max(24).optional(),
+	ny: z.number().int().min(1).max(24).optional(),
+	scale: BindableNumberSchema.optional(),
+	/** Unit-length arrows (direction field). Default true. */
+	normalize: z.boolean().optional(),
+	/** Optional state point, for example bound to a simulation: { "$sim": { "sim": "ode", "path": "position" } }. */
+	point: BindableVec3Schema.optional(),
+	pointRadius: z.number().positive().optional(),
+	color: ColorSchema.optional(),
+	pointColor: ColorSchema.optional(),
+	shaftRadius: z.number().positive().optional(),
+	headRadius: z.number().positive().optional(),
+	headLength: z.number().positive().optional()
+});
+
 // ---------------------------------------------------------------------------
 // Evaluators
 // ---------------------------------------------------------------------------
@@ -657,6 +677,73 @@ function evaluateVectorField(input: NodeEvalInput): DerivedItem[] {
 	return items;
 }
 
+function evaluateSlopeField(input: NodeEvalInput): DerivedItem[] {
+	const props = input.props;
+	const fxExpr = typeof props.fx === 'string' ? props.fx : '';
+	const fyExpr = typeof props.fy === 'string' ? props.fy : '';
+	const fxEval = compileVars(fxExpr, ['x', 'y'], FUNCTIONS);
+	const fyEval = compileVars(fyExpr, ['x', 'y'], FUNCTIONS);
+	const rawDomain = Array.isArray(props.domain) && props.domain.length === 4 ? props.domain : null;
+	const rawX0 = rawDomain ? num(rawDomain[0], -3) : -3;
+	const rawX1 = rawDomain ? num(rawDomain[1], 3) : 3;
+	const rawY0 = rawDomain ? num(rawDomain[2], -3) : -3;
+	const rawY1 = rawDomain ? num(rawDomain[3], 3) : 3;
+	const [x0, x1] = rawX0 <= rawX1 ? [rawX0, rawX1] : [rawX1, rawX0];
+	const [y0, y1] = rawY0 <= rawY1 ? [rawY0, rawY1] : [rawY1, rawY0];
+	if (!(x1 > x0) || !(y1 > y0)) return [];
+	const nx = clamp(Math.floor(num(props.nx, 11)), 1, 24);
+	const ny = clamp(Math.floor(num(props.ny, 11)), 1, 24);
+	const scale = Math.max(0, num(props.scale, 0.35));
+	const normalize = props.normalize !== false;
+	const color = typeof props.color === 'string' ? props.color : undefined;
+	const shaftRadius = Math.max(0.001, num(props.shaftRadius, 0.012));
+	const headRadius = Math.max(0.002, num(props.headRadius, 0.045));
+	const headLength = Math.max(0.002, num(props.headLength, 0.1));
+	const items: DerivedItem[] = [];
+	for (let j = 0; j < ny; j++) {
+		const y = y0 + ((y1 - y0) * (j + 0.5)) / ny;
+		for (let i = 0; i < nx; i++) {
+			const x = x0 + ((x1 - x0) * (i + 0.5)) / nx;
+			const vx = fxEval.at({ x, y });
+			const vy = fyEval.at({ x, y });
+			if (!Number.isFinite(vx) || !Number.isFinite(vy)) continue;
+			const magnitude = Math.hypot(vx, vy);
+			if (!(magnitude > 1e-9)) continue;
+			const factor = normalize ? scale / magnitude : scale;
+			items.push({
+				slot: `arrow-${j}-${i}`,
+				geometry: {
+					kind: 'arrow',
+					params: {
+						from: [x, y, 0],
+						to: [x + vx * factor, y + vy * factor, 0],
+						shaftRadius,
+						headRadius,
+						headLength
+					}
+				},
+				...(color !== undefined ? { material: { color } } : {})
+			});
+		}
+	}
+	if (Array.isArray(props.point) && props.point.length === 3) {
+		const point = vec3(props.point, [Number.NaN, Number.NaN, Number.NaN]);
+		if (point.every((value) => Number.isFinite(value))) {
+			const pointColor = typeof props.pointColor === 'string' ? props.pointColor : '#fbbf24';
+			items.push({
+				slot: 'point',
+				geometry: {
+					kind: 'circle',
+					params: { radius: Math.max(0.01, num(props.pointRadius, 0.08)), filled: true }
+				},
+				transform: { position: point },
+				material: { color: pointColor }
+			});
+		}
+	}
+	return items;
+}
+
 // ---------------------------------------------------------------------------
 // Node definitions
 // ---------------------------------------------------------------------------
@@ -762,6 +849,17 @@ export const mathEvaluatorNodes: NodeTypeDef[] = [
 		animatable: ['props.fx', 'props.fy', 'props.scale', 'props.normalize', 'props.color'],
 		schema: mathVectorFieldSchema as unknown as NodeTypeDef['schema'],
 		evaluate: (node: SceneNode, input) => evaluateVectorField(input)
+	},
+	{
+		id: 'math.slopeField',
+		title: 'Slope field',
+		titleFa: 'میدان شیب',
+		summary:
+			'Direction field of unit arrows for (fx(x, y), fy(x, y)) with an optional state point bound to a simulation.',
+		tags: ['math', 'ode', 'slope-field', 'calculus'],
+		animatable: ['props.fx', 'props.fy', 'props.scale', 'props.normalize', 'props.point', 'props.color'],
+		schema: mathSlopeFieldSchema as unknown as NodeTypeDef['schema'],
+		evaluate: (node: SceneNode, input) => evaluateSlopeField(input)
 	}
 ];
 

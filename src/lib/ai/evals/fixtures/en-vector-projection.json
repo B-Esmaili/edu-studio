@@ -1,0 +1,97 @@
+{
+  "id": "en-vector-projection",
+  "title": "English: vector projection onto b",
+  "locale": "en",
+  "modules": [
+    { "id": "core", "range": "^1.0.0" },
+    { "id": "math", "range": "^0.1.0" }
+  ],
+  "prompt": "Show the projection of vector a = (4, 3) onto vector b = (4, 1) on axes from 0 to 6 by 0 to 5, bind the projection to the vector nodes, draw the projection, and add a short caption.",
+  "script": [
+    [
+      {
+        "type": "toolCall",
+        "id": "call_1",
+        "name": "apply_patch",
+        "arguments": {
+          "baseRevision": 1,
+          "ops": [
+            {
+              "op": "addNode",
+              "node": {
+                "id": "axes",
+                "type": "math.axes",
+                "props": { "span": [0, 6, 0, 5], "step": 1 }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "vec-b",
+                "type": "math.vector",
+                "props": { "start": [0, 0, 0], "end": [4, 1, 0], "label": "b" },
+                "material": { "color": "#60a5fa" }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "vec-a",
+                "type": "math.vector",
+                "props": { "start": [0, 0, 0], "end": [4, 3, 0], "label": "a" },
+                "material": { "color": "#f87171" }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "proj",
+                "type": "math.projection",
+                "props": {
+                  "vector": { "$expr": "node[\"vec-a\"].props.end" },
+                  "onto": { "$expr": "node[\"vec-b\"].props.end" },
+                  "color": "#34d399"
+                }
+              }
+            },
+            {
+              "op": "addAnimation",
+              "animation": {
+                "id": "proj-draw",
+                "target": "proj",
+                "kind": "draw",
+                "start": 0,
+                "duration": 1.5
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "caption",
+                "type": "core.text",
+                "props": { "text": "The projection of a onto b is the part of a along b." }
+              }
+            }
+          ]
+        }
+      },
+      { "type": "done", "stopReason": "tool_calls" }
+    ],
+    [
+      { "type": "text", "delta": "I added axes and vectors a and b, bound the projection to the vector nodes, added a draw animation and a caption." },
+      { "type": "done", "stopReason": "stop" }
+    ]
+  ],
+  "assertions": [
+    { "type": "stopReason", "value": "final" },
+    { "type": "noErrorIssues" },
+    { "type": "nodeCount", "nodeType": "math.axes", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "math.vector", "min": 2, "max": 2 },
+    { "type": "nodeCount", "nodeType": "math.projection", "min": 1, "max": 1 },
+    { "type": "animationForNodeType", "nodeType": "math.projection" },
+    { "type": "textContains", "locale": "en", "value": "projection of a onto b" },
+    { "type": "toolUsed", "name": "apply_patch" },
+    { "type": "maxTurns", "value": 2 },
+    { "type": "maxToolCalls", "value": 2 }
+  ]
+}

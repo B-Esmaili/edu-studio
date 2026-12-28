@@ -8,20 +8,31 @@
 import enSphereArrowRaw from './fixtures/en-sphere-arrow.json?raw';
 import faSphereArrowRaw from './fixtures/fa-sphere-arrow.json?raw';
 import repairInjectedErrorRaw from './fixtures/repair-injected-error.json?raw';
-import type { SceneDocument } from '../../core/ir/types.ts';
+import enMathUnitCircleRaw from './fixtures/en-math-unit-circle.json?raw';
+import faMathCurvesRaw from './fixtures/fa-math-curves.json?raw';
+import enVectorProjectionRaw from './fixtures/en-vector-projection.json?raw';
+import faVectorProjectionRaw from './fixtures/fa-vector-projection.json?raw';
+import enMathGraphMatrixRaw from './fixtures/en-math-graph-matrix.json?raw';
+import type { ModuleRequirement, SceneDocument } from '../../core/ir/types.ts';
 import type { ModuleRegistry } from '../../core/module/sdk.ts';
 import type { AiProvider, ModelEvent } from '../providers/provider.ts';
 import { MockProvider, type MockTurn } from '../providers/mockProvider.ts';
 import { runAiTurn, type AiSessionResult } from '../session.ts';
 import type { PreviewRenderer } from '../tools/toolServer.ts';
 import { checkAssertion, type EvalAssertion } from './assertions.ts';
-import { createBaseDocument, createFixtureRegistry } from './fixtureRegistry.ts';
+import {
+	createBaseDocument,
+	createFixtureRegistry,
+	createMathFixtureRegistry
+} from './fixtureRegistry.ts';
 
 export interface EvalFixture {
 	id: string;
 	title: string;
 	locale: string;
 	prompt: string;
+	/** Required modules for the default blank document (default: core only). */
+	modules?: ModuleRequirement[];
 	/** Scripted provider events per turn (used with the mock provider). */
 	script?: ModelEvent[][];
 	assertions: EvalAssertion[];
@@ -36,7 +47,12 @@ export function loadEvalFixtures(): EvalFixture[] {
 	return [
 		parseFixture(enSphereArrowRaw),
 		parseFixture(faSphereArrowRaw),
-		parseFixture(repairInjectedErrorRaw)
+		parseFixture(repairInjectedErrorRaw),
+		parseFixture(enMathUnitCircleRaw),
+		parseFixture(faMathCurvesRaw),
+		parseFixture(enVectorProjectionRaw),
+		parseFixture(faVectorProjectionRaw),
+		parseFixture(enMathGraphMatrixRaw)
 	];
 }
 
@@ -74,9 +90,15 @@ export async function runEvalFixture(
 	fixture: EvalFixture,
 	options: EvalRunOptions = {}
 ): Promise<EvalResult> {
-	const registry = options.registry ?? createFixtureRegistry();
+	const usesMath = fixture.modules?.some((requirement) => requirement.id === 'math') === true;
+	const registry =
+		options.registry ?? (usesMath ? createMathFixtureRegistry() : createFixtureRegistry());
+	const baseDocument = createBaseDocument({ defaultLocale: fixture.locale });
 	const document =
-		options.document ?? createBaseDocument({ defaultLocale: fixture.locale });
+		options.document ??
+		(fixture.modules
+			? ({ ...baseDocument, modules: fixture.modules } as SceneDocument)
+			: baseDocument);
 	const provider =
 		options.provider ??
 		new MockProvider({ turns: (fixture.script ?? []) as MockTurn[] });

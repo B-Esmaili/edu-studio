@@ -7,14 +7,24 @@ import {
 	runEvals
 } from '../../../src/lib/ai/evals/runner.ts';
 import { checkAssertion } from '../../../src/lib/ai/evals/assertions.ts';
+import { createBaseDocument } from '../../../src/lib/ai/evals/fixtureRegistry.ts';
+import { createAppRegistry } from '../../../src/lib/modules/index.ts';
+import { validateDocument } from '../../../src/lib/core/scene/validate.ts';
+import { createSceneRuntime } from '../../../src/lib/core/scene/runtime.ts';
+import type { SceneDocument } from '../../../src/lib/core/ir/types.ts';
 
 describe('AI evals', () => {
-	it('loads the 3 built-in fixtures', () => {
+	it('loads the 8 built-in fixtures', () => {
 		const fixtures = loadEvalFixtures();
 		expect(fixtures.map((fixture) => fixture.id)).toEqual([
 			'en-sphere-arrow',
 			'fa-sphere-arrow',
-			'repair-injected-error'
+			'repair-injected-error',
+			'en-math-unit-circle',
+			'fa-math-curves',
+			'en-vector-projection',
+			'fa-vector-projection',
+			'en-math-graph-matrix'
 		]);
 		for (const fixture of fixtures) {
 			expect(fixture.prompt.length).toBeGreaterThan(5);
@@ -25,13 +35,18 @@ describe('AI evals', () => {
 
 	it('passes all scripted fixtures', async () => {
 		const report = await runEvals();
-		expect(report.total).toBe(3);
+		expect(report.total).toBe(8);
 		expect(report.failed).toBe(0);
 		expect(report.ok).toBe(true);
 		expect(report.results.map((result) => result.fixtureId)).toEqual([
 			'en-sphere-arrow',
 			'fa-sphere-arrow',
-			'repair-injected-error'
+			'repair-injected-error',
+			'en-math-unit-circle',
+			'fa-math-curves',
+			'en-vector-projection',
+			'fa-vector-projection',
+			'en-math-graph-matrix'
 		]);
 		for (const result of report.results) {
 			expect(result.failures).toEqual([]);
@@ -73,6 +88,134 @@ describe('AI evals', () => {
 		]);
 		expect(result.result.revision).toBe(2);
 		expect(result.result.document.nodes.map((node) => node.id)).toEqual(['ball']);
+	});
+
+	it('runs the math fixtures against the real app registry', async () => {
+		const registry = createAppRegistry();
+		const modules = [
+			{ id: 'core', range: '^1.0.0' },
+			{ id: 'math', range: '^0.1.0' }
+		];
+		const mathIds = [
+			'en-math-unit-circle',
+			'fa-math-curves',
+			'en-vector-projection',
+			'fa-vector-projection',
+			'en-math-graph-matrix'
+		];
+		const fixtures = loadEvalFixtures().filter((fixture) => mathIds.includes(fixture.id));
+		expect(fixtures).toHaveLength(5);
+		for (const fixture of fixtures) {
+			const document = {
+				...createBaseDocument({ defaultLocale: fixture.locale }),
+				modules
+			} as unknown as SceneDocument;
+			const result = await runEvalFixture(fixture, { registry, document });
+			expect(result.failures).toEqual([]);
+			const validation = validateDocument(result.result.document, { registry });
+			expect(validation.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+		}
+		const unitCircle = await runEvalFixture(fixtures.find((item) => item.id === 'en-math-unit-circle')!, {
+			registry,
+			document: {
+				...createBaseDocument({ defaultLocale: 'en' }),
+				modules
+			} as unknown as SceneDocument
+		});
+		const circle = unitCircle.result.document.nodes.find((node) => node.id === 'circle');
+		expect(circle?.type).toBe('math.unitCircle');
+		expect(unitCircle.result.document.animations.map((item) => item.id)).toEqual(['angle-sweep']);
+		const curves = await runEvalFixture(fixtures.find((item) => item.id === 'fa-math-curves')!, {
+			registry,
+			document: {
+				...createBaseDocument({ defaultLocale: 'fa' }),
+				modules
+			} as unknown as SceneDocument
+		});
+		expect(curves.result.document.defaultLocale).toBe('fa');
+		expect(curves.result.document.nodes.map((node) => node.type)).toEqual(
+			expect.arrayContaining(['math.axes', 'math.polarCurve', 'math.vectorField', 'core.text'])
+		);
+	});
+
+	it('runs the vector projection fixtures and keeps the bound projection', async () => {
+		const registry = createAppRegistry();
+		const modules = [
+			{ id: 'core', range: '^1.0.0' },
+			{ id: 'math', range: '^0.1.0' }
+		];
+		const fixtures = loadEvalFixtures();
+		const en = await runEvalFixture(fixtures.find((item) => item.id === 'en-vector-projection')!, {
+			registry,
+			document: {
+				...createBaseDocument({ defaultLocale: 'en' }),
+				modules
+			} as unknown as SceneDocument
+		});
+		expect(en.failures).toEqual([]);
+		const document = en.result.document;
+		const projection = document.nodes.find((node) => node.id === 'proj');
+		expect(projection?.type).toBe('math.projection');
+		const props = projection?.props as Record<string, unknown>;
+		expect(props.vector).toEqual({ $expr: 'node["vec-a"].props.end' });
+		expect(props.onto).toEqual({ $expr: 'node["vec-b"].props.end' });
+		expect(document.animations.map((animation) => animation.id)).toEqual(['proj-draw']);
+
+		const rt = createSceneRuntime(document, { registry });
+		const items = rt.evaluate(1).items;
+		const projected = items.find((item) => item.key === 'proj/projected');
+		const params = (projected?.geometry as { params?: Record<string, any> } | undefined)?.params ?? {};
+		expect(params.to[0]).toBeCloseTo(76 / 17, 5);
+		expect(params.to[1]).toBeCloseTo(19 / 17, 5);
+		expect(items.some((item) => item.key === 'proj/drop')).toBe(true);
+		expect(items.some((item) => item.key === 'proj/mark-a')).toBe(true);
+
+		const fa = await runEvalFixture(fixtures.find((item) => item.id === 'fa-vector-projection')!, {
+			registry,
+			document: {
+				...createBaseDocument({ defaultLocale: 'fa' }),
+				modules
+			} as unknown as SceneDocument
+		});
+		expect(fa.failures).toEqual([]);
+		expect(fa.result.document.defaultLocale).toBe('fa');
+		const faRt = createSceneRuntime(fa.result.document, { registry });
+		const faTexts = faRt
+			.evaluate(1, undefined, { contentLocale: 'fa' })
+			.items.filter((item) => item.type === 'core.text');
+		const label = faTexts.find((item) => item.text?.text === 'تصویر a روی b');
+		expect(label?.text?.lang).toBe('fa');
+		expect(label?.text?.dir).toBe('rtl');
+	});
+
+	it('runs the graph and matrix fixture with the real app registry', async () => {
+		const registry = createAppRegistry();
+		const fixture = loadEvalFixtures().find((item) => item.id === 'en-math-graph-matrix')!;
+		const result = await runEvalFixture(fixture, {
+			registry,
+			document: {
+				...createBaseDocument({ defaultLocale: 'en' }),
+				modules: [
+					{ id: 'core', range: '^1.0.0' },
+					{ id: 'math', range: '^0.1.0' }
+				]
+			} as unknown as SceneDocument
+		});
+		expect(result.failures).toEqual([]);
+		const validation = validateDocument(result.result.document, { registry });
+		expect(validation.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+		const rt = createSceneRuntime(result.result.document, { registry });
+		const keys = rt.evaluate(0.5).items.map((item) => item.key);
+		expect(keys).toEqual(
+			expect.arrayContaining([
+				'graph/curve-0',
+				'tangent/line',
+				'tangent/point',
+				'matrix/cell-0-0',
+				'transform/basis-x',
+				'transform/point-0'
+			])
+		);
 	});
 
 	it('reports failed assertions with clear messages', async () => {

@@ -4,7 +4,8 @@
 import type { SceneDocument } from '../ir/types.ts';
 import { createDiagnostic, type Diagnostic } from '../ir/diagnostics.ts';
 import { compileScene, type CompileEnv, type CompiledScene } from './compile.ts';
-import { evaluateFrame, type EvaluateOptions } from './evaluate.ts';
+import { evaluateFrame, resolveParameters, type EvaluateOptions } from './evaluate.ts';
+import { SimulationRunner } from './simulate.ts';
 import type { FrameState } from './frame.ts';
 import type { ModuleRegistry } from '../module/sdk.ts';
 import type { FontProvider, TextLayoutData, TextLayoutInput } from '../text/types.ts';
@@ -138,6 +139,9 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 	const cache = opts.layoutCache ?? new LayoutCache();
 	const geometryDiagnosticsCache = opts.geometryDiagnosticsCache ?? createGeometryDiagnosticsCache();
 	const geometryBuildCache = opts.geometryBuildCache ?? createGeometryBuildCache();
+	const simulationRunner = new SimulationRunner(compiled, opts.registry);
+	const simSnapshotsFor = (time: number, params?: Record<string, unknown>) =>
+		simulationRunner.evaluate(time, resolveParameters(compiled, params ?? {}));
 
 	const findNode = (nodeId: string): { props: Record<string, unknown>; space: string } | null => {
 		const search = (nodes: typeof compiled.nodes): { props: Record<string, unknown>; space: string } | null => {
@@ -187,14 +191,14 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 				...(contentLocale ? { contentLocale } : {}),
 				...(opts.fonts ? { fonts: opts.fonts } : {}),
 				layoutCache: cache,
-				geometryBuildCache
+				geometryBuildCache,
+				sim: simSnapshotsFor(time, params)
 			};
 			return evaluateFrame(compiled, time, evaluateOptions);
 		},
 
-		// Simulations arrive in Phase 9 (SIM-001..). Until then the runtime reports no sim outputs.
-		inspectSimulations(): unknown[] {
-			return [];
+		inspectSimulations(time = 0, params?: Record<string, unknown>): unknown[] {
+			return Object.values(simSnapshotsFor(time, params));
 		},
 
 		layoutText(
@@ -238,7 +242,8 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 			const frame = evaluateFrame(compiled, time, {
 				...(params ? { params } : {}),
 				...(opts.registry ? { registry: opts.registry } : {}),
-				...(contentLocale ? { contentLocale } : {})
+				...(contentLocale ? { contentLocale } : {}),
+				sim: simSnapshotsFor(time, params)
 			});
 			const out: Diagnostic[] = [];
 			let missingCount = 0;
@@ -299,7 +304,8 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 				...(params ? { params } : {}),
 				...(opts.registry ? { registry: opts.registry } : {}),
 				...(contentLocale ? { contentLocale } : {}),
-				geometryBuildCache
+				geometryBuildCache,
+				sim: simSnapshotsFor(time, params)
 			});
 			const buildOptions = createGeometryBuildOptions(opts.registry);
 			const resolver = (key: string) => compiled.definitions[key];
@@ -332,7 +338,8 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 				...(contentLocale ? { contentLocale } : {}),
 				...(opts.fonts ? { fonts: opts.fonts } : {}),
 				layoutCache: cache,
-				geometryBuildCache
+				geometryBuildCache,
+				sim: simSnapshotsFor(time, params)
 			});
 			const evaluateMs = performance.now() - started;
 			return {
