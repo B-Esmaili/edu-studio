@@ -5,6 +5,7 @@
 import { expect, test } from '@playwright/test';
 import { contentRatio, diffPixels } from '../helpers/pixelDiff.ts';
 import { createSlopeFieldDocument } from '../../src/lib/modules/math/example.ts';
+import { createDemoDocument } from '../../src/lib/modules/core/index.ts';
 import {
 	captureOverlay,
 	captureScene,
@@ -621,6 +622,201 @@ test.describe('studio scene rendering', () => {
 		expect(contentRatio(imageFa)).toBeGreaterThan(0.01);
 		const goldenFa = await compareGolden(page, 'slope-field-fa-t1', pngFa);
 		expect(goldenFa.ok, JSON.stringify(goldenFa)).toBe(true);
+		expect(errors).toEqual([]);
+	});
+
+	test('controls panel, visibility button and pointer drag drive session parameters', async ({
+		page
+	}) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await waitForStudio(page);
+
+		const base = createDemoDocument();
+		const scene = {
+			...base,
+			defaultLocale: 'en',
+			settings: { ...base.settings, contentLocale: 'en' },
+			parameters: [
+				{
+					id: 'h',
+					type: 'number',
+					label: { localized: { en: { text: 'Height' }, fa: { text: 'ارتفاع' } } },
+					default: 1,
+					min: 0,
+					max: 4,
+					step: 0.5
+				}
+			],
+			nodes: [
+				{
+					id: 'ball',
+					type: 'primitive.sphere',
+					props: { radius: 0.4 },
+					transform: { position: { $expr: 'vec(0, parameter.h, 0)' } },
+					material: { color: '#60a5fa' }
+				},
+				{
+					id: 'box',
+					type: 'primitive.box',
+					props: { size: [0.5, 0.5, 0.5] },
+					transform: { position: [2, 0, 0] },
+					material: { color: '#f472b6' }
+				}
+			],
+			simulations: [],
+			animations: [],
+			interactions: [
+				{
+					id: 'height',
+					control: 'slider',
+					parameter: 'h',
+					label: { localized: { en: { text: 'Ball height' }, fa: { text: 'بلندی توپ' } } }
+				},
+				{
+					id: 'hide-box',
+					control: 'button',
+					label: { localized: { en: { text: 'Hide box' }, fa: { text: 'پنهان کردن جعبه' } } },
+					actions: [{ action: 'toggleVisibility', node: 'box' }]
+				},
+				{
+					id: 'drag-ball',
+					control: 'drag',
+					target: 'ball',
+					parameter: 'h',
+					plane: 'xy'
+				},
+				{ id: 'hover-ball', control: 'hover', target: 'ball' }
+			]
+		};
+
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'phase9-controls.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(scene), 'utf8')
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return keys.includes('ball') && keys.includes('box') && !keys.includes('title');
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+
+		// INTERACT-002: controls panel is built from parameters and interactions.
+		await expect(page.getByRole('heading', { name: 'Controls' })).toBeVisible();
+		const slider = page.locator('#control-h');
+		await expect(slider).toHaveValue('1');
+		await slider.evaluate((element) => {
+			const input = element as HTMLInputElement;
+			input.value = '3';
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string; world: number[] }> } };
+				};
+				const ball = win.__eduStudio?.getState().items.find((item) => item.key === 'ball');
+				return ball ? Math.abs(ball.world[13] - 3) < 0.01 : false;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		await expect(page.locator('output[for="control-h"]')).toHaveText('3');
+
+		// Button action: toggleVisibility hides and shows the box in the frame.
+		const hideButton = page.getByRole('button', { name: 'Hide box' });
+		await hideButton.click();
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => { items: Array<{ key: string; visible: boolean }> };
+					};
+				};
+				const box = win.__eduStudio?.getState().items.find((item) => item.key === 'box');
+				return box !== undefined && box.visible === false;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		await hideButton.click();
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => { items: Array<{ key: string; visible: boolean }> };
+					};
+				};
+				const box = win.__eduStudio?.getState().items.find((item) => item.key === 'box');
+				return box !== undefined && box.visible === true;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+
+		// INTERACT-003: raycast pick and drag plane update the same session parameter.
+		await slider.evaluate((element) => {
+			const input = element as HTMLInputElement;
+			input.value = '0';
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string; world: number[] }> } };
+				};
+				const ball = win.__eduStudio?.getState().items.find((item) => item.key === 'ball');
+				return ball ? Math.abs(ball.world[13]) < 0.01 : false;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		const canvas = page.locator('.scene-view canvas').first();
+		const box2d = await canvas.boundingBox();
+		expect(box2d).not.toBeNull();
+		const cx = box2d!.x + box2d!.width / 2;
+		const cy = box2d!.y + box2d!.height / 2;
+		await page.mouse.move(cx, cy);
+		// INTERACT-003: hover on a target with a hover interaction highlights it.
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => { items: Array<{ key: string; highlight?: number }> };
+					};
+				};
+				const ready = win.__eduStudio?.getState().items.find((item) => item.key === 'ball');
+				return ready !== undefined && (ready.highlight ?? 0) >= 1;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		await page.mouse.down();
+		await page.mouse.move(cx + 14, cy, { steps: 4 });
+		await page.mouse.move(cx + 28, cy, { steps: 4 });
+		await page.mouse.up();
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string; world: number[] }> } };
+				};
+				const ball = win.__eduStudio?.getState().items.find((item) => item.key === 'ball');
+				return ball !== undefined && ball.world[13] > 0.2;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		const dragged = await getState(page);
+		const ball = dragged.items.find((item) => item.key === 'ball')!;
+		expect(ball.world[13]).toBeGreaterThan(0.2);
+		await expect(slider).not.toHaveValue('0');
+		await expect(page.getByRole('heading', { name: 'Controls' })).toBeVisible();
 		expect(errors).toEqual([]);
 	});
 });

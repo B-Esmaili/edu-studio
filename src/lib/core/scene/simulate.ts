@@ -5,6 +5,7 @@
 import type { CompiledScene } from './compile.ts';
 import type { SimSnapshot } from './frame.ts';
 import type { ModuleRegistry, SimValue, SimulationTypeDef } from '../module/sdk.ts';
+import { compileExpression, evaluateExpression, type EvalEnv } from '../expr/index.ts';
 
 // ---------------------------------------------------------------------------
 // Parameter hashing and path lookup
@@ -110,6 +111,47 @@ export function simOutputsById(snapshots: Record<string, SimSnapshot>): Record<s
 // Stepping
 // ---------------------------------------------------------------------------
 
+/**
+ * Resolve `$expr` values inside simulation params with the current document
+ * parameters, recursively. Used at compile time (defaults) and at runtime
+ * (parameter overrides), so parameters can drive a simulation and invalidate
+ * its checkpoints through the parameter hash.
+ */
+export function resolveSimulationParams(
+	raw: Record<string, unknown> | undefined,
+	params: Record<string, unknown>,
+	duration: number,
+	functionLookup?: EvalEnv['functionLookup']
+): Record<string, unknown> {
+	if (!raw) return {};
+	const env: EvalEnv = {
+		params,
+		time: 0,
+		duration,
+		...(functionLookup ? { functionLookup } : {})
+	};
+	const resolveValue = (value: unknown): unknown => {
+		if (Array.isArray(value)) return value.map(resolveValue);
+		if (value !== null && typeof value === 'object') {
+			const record = value as Record<string, unknown>;
+			if (typeof record.$expr === 'string' && Object.keys(record).length === 1) {
+				const compiled = compileExpression(record.$expr);
+				if (!compiled.ast) return undefined;
+				try {
+					return evaluateExpression(compiled.ast, env);
+				} catch {
+					return undefined;
+				}
+			}
+			const out: Record<string, unknown> = {};
+			for (const [key, item] of Object.entries(record)) out[key] = resolveValue(item);
+			return out;
+		}
+		return value;
+	};
+	return resolveValue(raw) as Record<string, unknown>;
+}
+
 interface ResolvedSimulation {
   id: string;
   type: SimulationTypeDef;
@@ -129,11 +171,15 @@ interface SimCacheEntry {
 
 function resolveSimulation(
   sim: CompiledScene['simulations'][number],
-  registry: ModuleRegistry | undefined
+  registry: ModuleRegistry | undefined,
+  paramValues: Record<string, unknown>,
+  duration: number,
+  functionLookup?: EvalEnv['functionLookup']
 ): ResolvedSimulation | null {
   const type = registry?.getSimulationType(sim.type);
   if (!type) return null;
-  const parsed = type.paramsSchema.safeParse(sim.params);
+  const resolvedParams = resolveSimulationParams(sim.params, paramValues, duration, functionLookup);
+  const parsed = type.paramsSchema.safeParse(resolvedParams);
   if (!parsed.success) return null;
   const params = parsed.data as Record<string, unknown>;
   return {
@@ -199,12 +245,15 @@ function makeSnapshot(resolved: ResolvedSimulation, state: unknown, step: number
 export function evaluateSimulations(
   compiled: CompiledScene,
   time: number,
-  _params: Record<string, unknown>,
+  params: Record<string, unknown>,
   registry: ModuleRegistry | undefined
 ): Record<string, SimSnapshot> {
   const snapshots: Record<string, SimSnapshot> = {};
+  const functionLookup = registry
+    ? (name: string) => registry.getExpressionFunction(name)
+    : undefined;
   for (const sim of compiled.simulations) {
-    const resolved = resolveSimulation(sim, registry);
+    const resolved = resolveSimulation(sim, registry, params, compiled.duration, functionLookup);
     if (!resolved) continue;
     const target = targetStep(time, resolved.dt, resolved.maxSteps);
     let state: unknown;
@@ -231,10 +280,19 @@ export class SimulationRunner {
     private readonly registry?: ModuleRegistry
   ) {}
 
-  evaluate(time: number, _params: Record<string, unknown> = {}): Record<string, SimSnapshot> {
+  /** Drop cached checkpoints for one simulation, or all simulations (INTERACT-004). */
+  reset(simId?: string): void {
+    if (simId === undefined) this.cache.clear();
+    else this.cache.delete(simId);
+  }
+
+  evaluate(time: number, params: Record<string, unknown> = {}): Record<string, SimSnapshot> {
     const snapshots: Record<string, SimSnapshot> = {};
+    const functionLookup = this.registry
+      ? (name: string) => this.registry!.getExpressionFunction(name)
+      : undefined;
     for (const sim of this.compiled.simulations) {
-      const resolved = resolveSimulation(sim, this.registry);
+      const resolved = resolveSimulation(sim, this.registry, params, this.compiled.duration, functionLookup);
       if (!resolved) continue;
       let entry = this.cache.get(resolved.id);
       if (!entry || entry.paramsHash !== resolved.paramsHash) {

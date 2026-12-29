@@ -23,6 +23,7 @@ import type {
 	ExprString,
 	GeometrySpec,
 	InteractionAction,
+	InteractionSpec,
 	ModuleRequirement,
 	ParameterDef,
 	SceneDocument,
@@ -1070,15 +1071,67 @@ export function validateDocument(input: unknown, env: ValidationEnv = {}): Valid
 				return;
 		}
 	};
+	const parameterById = new Map(doc.parameters.map((parameter) => [parameter.id, parameter]));
+	const requiredParamType: Partial<Record<InteractionSpec['control'], string>> = {
+		slider: 'number',
+		toggle: 'boolean',
+		select: 'enum',
+		drag: 'number or vec3'
+	};
 	doc.interactions.forEach((interaction, i) => {
 		const path = `interactions/${i}`;
-		if (interaction.target !== undefined && !nodeById.has(interaction.target)) {
+		const needsTarget =
+			interaction.control === 'drag' ||
+			interaction.control === 'click' ||
+			interaction.control === 'hover';
+		if (needsTarget && interaction.target === undefined) {
+			report(ctx, 'INT_TARGET_MISSING', {
+				path: `${path}/target`,
+				params: { id: interaction.id, target: '(missing)' }
+			});
+		} else if (interaction.target !== undefined && !nodeById.has(interaction.target)) {
 			report(ctx, 'INT_TARGET_MISSING', {
 				path: `${path}/target`,
 				params: { id: interaction.id, target: interaction.target }
 			});
 		}
-		if (interaction.parameter !== undefined && !paramIds.has(interaction.parameter)) {
+		const expectedType = requiredParamType[interaction.control];
+		if (expectedType !== undefined) {
+			if (interaction.parameter === undefined) {
+				report(ctx, 'INT_PARAM_TYPE', {
+					path: `${path}/parameter`,
+					params: {
+						id: interaction.id,
+						control: interaction.control,
+						name: '(missing)',
+						type: expectedType,
+						actual: 'none'
+					}
+				});
+			} else {
+				const parameter = parameterById.get(interaction.parameter);
+				if (!parameter) {
+					report(ctx, 'INT_PARAM_UNKNOWN', {
+						path: `${path}/parameter`,
+						params: { id: interaction.id, name: interaction.parameter }
+					});
+				} else {
+					const allowed = expectedType.split(' or ');
+					if (!allowed.includes(parameter.type)) {
+						report(ctx, 'INT_PARAM_TYPE', {
+							path: `${path}/parameter`,
+							params: {
+								id: interaction.id,
+								control: interaction.control,
+								name: interaction.parameter,
+								type: expectedType,
+								actual: parameter.type
+							}
+						});
+					}
+				}
+			}
+		} else if (interaction.parameter !== undefined && !paramIds.has(interaction.parameter)) {
 			report(ctx, 'INT_PARAM_UNKNOWN', {
 				path: `${path}/parameter`,
 				params: { id: interaction.id, name: interaction.parameter }

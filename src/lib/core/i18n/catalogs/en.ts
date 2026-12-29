@@ -73,6 +73,8 @@ const en = {
 		'Interaction "{id}" uses unknown parameter "{name}".',
 	'diag.INT_PARAM_RANGE':
 		'Default value of parameter "{name}" is outside its range.',
+	'diag.INT_PARAM_TYPE':
+		'Interaction "{id}" ({control}) needs parameter "{name}" of type {type}; found {actual}.',
 	'diag.INT_TARGET_MISSING':
 		'Interaction "{id}" targets "{target}", which does not exist.',
 
@@ -127,6 +129,11 @@ const en = {
 	'studio.reverse': 'Play backward',
 	'studio.forward': 'Play forward',
 	'studio.time': 'Time {time} s',
+	'studio.controls': 'Controls',
+	'studio.noControls': 'This scene has no controls.',
+	'studio.axisX': 'X',
+	'studio.axisY': 'Y',
+	'studio.axisZ': 'Z',
 	'studio.revision': 'Revision {revision}',
 	'studio.sceneTree': 'Scene tree',
 	'studio.diagnostics': 'Diagnostics',

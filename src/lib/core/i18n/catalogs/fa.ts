@@ -75,6 +75,8 @@ const fa = {
 	'diag.INT_PARAM_UNKNOWN':
 		'تعامل «{id}» از پارامتر ناشناختهٔ «{name}» استفاده می‌کند.',
 	'diag.INT_PARAM_RANGE': 'مقدار پیش‌فرض پارامتر «{name}» بیرون از بازهٔ آن است.',
+	'diag.INT_PARAM_TYPE':
+		'تعامل «{id}» ({control}) به پارامتر «{name}» از نوع {type} نیاز دارد؛ نوع یافت‌شده {actual} است.',
 	'diag.INT_TARGET_MISSING':
 		'تعامل «{id}» به «{target}» اشاره می‌کند که وجود ندارد.',
 
@@ -128,6 +130,11 @@ const fa = {
 	'studio.reverse': 'پخش به عقب',
 	'studio.forward': 'پخش به جلو',
 	'studio.time': 'زمان {time} ثانیه',
+	'studio.controls': 'کنترل‌ها',
+	'studio.noControls': 'این صحنه کنترل ندارد.',
+	'studio.axisX': 'محور X',
+	'studio.axisY': 'محور Y',
+	'studio.axisZ': 'محور Z',
 	'studio.revision': 'نسخه {revision}',
 	'studio.sceneTree': 'درخت صحنه',
 	'studio.diagnostics': 'پیا‌م‌های تشخیص',

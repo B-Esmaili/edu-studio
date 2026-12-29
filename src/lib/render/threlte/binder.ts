@@ -29,6 +29,8 @@ type EntryKind = 'mesh' | 'line' | 'line2' | 'text' | 'math' | 'instanced' | 'mo
 
 interface Entry {
 	kind: EntryKind;
+	/** Semantic scene node id for pointer picking (INTERACT-003). */
+	nodeId?: string;
 	object: THREE.Object3D;
 	geometry: THREE.BufferGeometry;
 	material: THREE.Material;
@@ -474,8 +476,30 @@ export class SceneBinder {
 		this.updateEntry(entry, item);
 	}
 
+	/**
+	 * Raycast visible entries of the given semantic node ids and return the
+	 * nearest node id, or null. Instanced, line and text entries resolve to
+	 * their owning node id.
+	 */
+	pick(raycaster: THREE.Raycaster, nodeIds: ReadonlySet<string>): string | null {
+		let best: { nodeId: string; distance: number } | null = null;
+		for (const entry of this.entries.values()) {
+			if (entry.nodeId === undefined || !nodeIds.has(entry.nodeId)) continue;
+			if (!entry.object.visible) continue;
+			const hits = raycaster.intersectObject(entry.object, true);
+			for (const hit of hits) {
+				if (!hit.object.visible || !Number.isFinite(hit.distance)) continue;
+				if (!best || hit.distance < best.distance) {
+					best = { nodeId: entry.nodeId, distance: hit.distance };
+				}
+			}
+		}
+		return best ? best.nodeId : null;
+	}
+
 	private updateEntry(entry: Entry, item: RenderItem): void {
 		const object = entry.object;
+		entry.nodeId = item.nodeId;
 		object.matrix.fromArray(Array.from(item.world));
 		object.matrixWorldNeedsUpdate = true;
 		object.visible = item.visible && item.opacity > 0;

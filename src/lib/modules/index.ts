@@ -7,6 +7,7 @@ import { coreModule, CORE_REGISTRY_ENV } from './core/index.ts';
 import { mathModule } from './math/index.ts';
 import { sampleModule } from './sample/index.ts';
 
+export { createOscillatorDemoDocument } from './core/example.ts';
 export { createVectorProjectionDocument } from './math/example.ts';
 export { createSampleDocument } from './sample/index.ts';
 

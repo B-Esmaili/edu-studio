@@ -14,6 +14,9 @@
 		fonts: FontProvider;
 		time?: number;
 		contentLocale?: string;
+		params?: Record<string, unknown>;
+		hidden?: readonly string[];
+		highlight?: readonly string[];
 		registry?: ModuleRegistry;
 		geometryBuildCache?: GeometryBuildCache;
 		width?: number;
@@ -26,6 +29,9 @@
 		fonts,
 		time = 0,
 		contentLocale,
+		params,
+		hidden,
+		highlight,
 		registry,
 		geometryBuildCache,
 		width = 1280,
@@ -52,7 +58,9 @@
 				runtime,
 				renderAt: (t: number) => next.renderAt(t),
 				capture: () => next.capture(),
-				getState: () => next.getState()
+				getState: () => next.getState(),
+				pickNode: (x: number, y: number, ids: readonly string[]) => next.pickNode(x, y, ids),
+				ray: (x: number, y: number) => next.ray(x, y)
 			};
 		}
 	}
@@ -67,6 +75,19 @@
 
 	export function getState(): FrameState | null {
 		return api?.getState() ?? null;
+	}
+
+	/** Pick a semantic node id at a client point from a set of target ids. */
+	export function pickNode(clientX: number, clientY: number, nodeIds: readonly string[]): string | null {
+		return api?.pickNode(clientX, clientY, nodeIds) ?? null;
+	}
+
+	/** World-space ray at a client point (for drag planes). */
+	export function ray(
+		clientX: number,
+		clientY: number
+	): { origin: [number, number, number]; direction: [number, number, number] } | null {
+		return api?.ray(clientX, clientY) ?? null;
 	}
 </script>
 
@@ -83,6 +104,9 @@
 			{fonts}
 			{time}
 			{contentLocale}
+			{params}
+			{hidden}
+			{highlight}
 			{registry}
 			{geometryBuildCache}
 			{overlay}

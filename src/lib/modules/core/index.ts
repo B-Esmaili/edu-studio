@@ -15,8 +15,9 @@ import {
 } from '../../core/ir/schema.ts';
 import { defineModule, type ModuleRegistry, type RegistryEnv } from '../../core/module/sdk.ts';
 import { createRegistry } from '../../core/module/registry.ts';
-import { createDemoDocument } from './example.ts';
+import { createDemoDocument, createOscillatorDemoDocument } from './example.ts';
 import { presentationDocs, presentationNodes } from './presentation.ts';
+import { coreOscillatorSimulation } from './simulations.ts';
 
 const AnchorSchema = z.tuple([z.number(), z.number()]);
 
@@ -254,13 +255,19 @@ export function coreModule() {
 		],
 		expressions: [],
 		animations: [],
-		simulations: [],
+		simulations: [coreOscillatorSimulation],
 		examples: [
 			{
 				id: 'sphere-arrow-text',
 				title: 'Sphere, arrow and text',
 				summary: 'MVP-0 scene: sphere, arrow vector, box, English and Persian labels, simple animations.',
 				document: createDemoDocument()
+			},
+			{
+				id: 'oscillator-demo',
+				title: 'Spring oscillator (interactive)',
+				summary: 'Interactive phase 9 demo: sliders, a toggle, a drag target and buttons drive a core.oscillator simulation.',
+				document: createOscillatorDemoDocument()
 			}
 		],
 		docs: {
@@ -283,6 +290,8 @@ export function coreModule() {
 				'# core.mesh\nProps: geometry (GeometrySpec: primitive, curve, curve with as tube, tube, extrude with optional bevel, revolve, sweep, loft, merge, transform, instances, parametricSurface, parametric, points). Animation: `morph` changes to `to` (node id, geometry definition key or inline GeometrySpec) when both meshes have equal vertex counts, identical indices and matching kind (or equal segments for parametricSurface/curve); relative keys use `relative: true`.',
 			'core.repeat':
 				'# core.repeat\nProps: geometry, count (default 4), layout (line | grid | circle), step, columns (grid), radius (circle), transform { position, rotation, scale } with optional index in expressions.',
+			'core.oscillator':
+				'# core.oscillator\nBuilt-in simulation type. Params: k (spring constant, default 4), mass (default 1), damping (default 0), x0 (default 1), v0 (default 0). Any param may be a { \"$expr\": \"...\" } binding to document parameters; resolved values feed the parameter hash. Default dt 1/120. Fixed-step semi-implicit Euler. Outputs: x, v, t, position ([x, 0, 0]), energy (0.5 k x^2 + 0.5 m v^2). Demo example: core.oscillator-demo. Read outputs with $sim bindings or sim["id"].<output>.',
 			...presentationDocs
 		}
 	});
@@ -295,7 +304,7 @@ export function createCoreRegistry(env: RegistryEnv = CORE_REGISTRY_ENV): Module
 	return createRegistry([coreModule()], env);
 }
 
-export { createDemoDocument };
+export { createDemoDocument, createOscillatorDemoDocument };
 
 let defaultRegistry: ModuleRegistry | null = null;
 

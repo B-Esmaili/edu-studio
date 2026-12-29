@@ -13,6 +13,9 @@
 		fonts: FontProvider;
 		time?: number;
 		contentLocale?: string;
+		params?: Record<string, unknown>;
+		hidden?: readonly string[];
+		highlight?: readonly string[];
 		registry?: ModuleRegistry;
 		geometryBuildCache?: GeometryBuildCache;
 		overlay?: HTMLCanvasElement;
@@ -26,6 +29,10 @@
 		renderAt: (time: number) => void;
 		capture: () => HTMLCanvasElement | null;
 		getState: () => FrameState | null;
+		/** Raycast the visible scene and return the nearest target node id. */
+		pickNode: (clientX: number, clientY: number, nodeIds: readonly string[]) => string | null;
+		/** World-space ray through a client point (for drag planes). */
+		ray: (clientX: number, clientY: number) => { origin: [number, number, number]; direction: [number, number, number] } | null;
 	}
 
 	let {
@@ -33,6 +40,9 @@
 		fonts,
 		time = 0,
 		contentLocale,
+		params,
+		hidden,
+		highlight,
 		registry,
 		geometryBuildCache,
 		overlay,
@@ -44,12 +54,17 @@
 
 	const threlte = useThrelte();
 	const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.01, 5000);
+	const raycaster = new THREE.Raycaster();
 	let binder: SceneBinder | null = null;
 	let lastState: FrameState | null = null;
 
 	function renderNow(t: number): void {
 		if (!binder || !overlay) return;
-		const state = runtime.evaluate(t, undefined, contentLocale ? { contentLocale } : undefined);
+		const state = runtime.evaluate(t, params, {
+			...(contentLocale ? { contentLocale } : {}),
+			...(hidden && hidden.length > 0 ? { hidden } : {}),
+			...(highlight && highlight.length > 0 ? { highlight } : {})
+		});
 		lastState = state;
 		const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
 		const renderWidth = Math.round(width * dpr);
@@ -96,6 +111,37 @@
 		return out;
 	}
 
+	function setRayFromClient(clientX: number, clientY: number): boolean {
+		if (!binder) return false;
+		const dom = threlte.renderer.domElement;
+		const rect = dom.getBoundingClientRect();
+		if (rect.width <= 0 || rect.height <= 0) return false;
+		const ndc = new THREE.Vector2(
+			((clientX - rect.left) / rect.width) * 2 - 1,
+			-((clientY - rect.top) / rect.height) * 2 + 1
+		);
+		camera.updateMatrixWorld();
+		raycaster.setFromCamera(ndc, camera);
+		return true;
+	}
+
+	function pickNode(clientX: number, clientY: number, nodeIds: readonly string[]): string | null {
+		if (nodeIds.length === 0 || !setRayFromClient(clientX, clientY) || !binder) return null;
+		return binder.pick(raycaster, new Set(nodeIds));
+	}
+
+	function ray(
+		clientX: number,
+		clientY: number
+	): { origin: [number, number, number]; direction: [number, number, number] } | null {
+		if (!setRayFromClient(clientX, clientY)) return null;
+		const { origin, direction } = raycaster.ray;
+		return {
+			origin: [origin.x, origin.y, origin.z],
+			direction: [direction.x, direction.y, direction.z]
+		};
+	}
+
 	// Create the binder for the current scene, fonts and overlay element.
 	$effect(() => {
 		const scene = threlte.scene;
@@ -122,6 +168,9 @@
 		void fonts;
 		void time;
 		void contentLocale;
+		void params;
+		void hidden;
+		void highlight;
 		void registry;
 		void overlay;
 		void width;
@@ -130,7 +179,7 @@
 	});
 
 	$effect(() => {
-		onready?.({ renderAt: renderNow, capture, getState: () => lastState });
+		onready?.({ renderAt: renderNow, capture, getState: () => lastState, pickNode, ray });
 	});
 
 	export function renderAt(t: number): void {
@@ -143,5 +192,16 @@
 
 	export function currentState(): FrameState | null {
 		return lastState;
+	}
+
+	export function pickAt(clientX: number, clientY: number, nodeIds: readonly string[]): string | null {
+		return pickNode(clientX, clientY, nodeIds);
+	}
+
+	export function rayAt(
+		clientX: number,
+		clientY: number
+	): { origin: [number, number, number]; direction: [number, number, number] } | null {
+		return ray(clientX, clientY);
 	}
 </script>

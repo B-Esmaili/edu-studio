@@ -19,6 +19,7 @@ import {
 	resolveMorphTarget
 } from './nodeGeometry.ts';
 import { resolveLocalizedText, type NormalizedNode } from './normalize.ts';
+import { resolveParametersFromDefinitions } from './parameters.ts';
 import type { CompiledScene } from './compile.ts';
 import type { GeometrySpec, ParameterDef, Space, TextDirection } from '../ir/types.ts';
 import type { ModuleRegistry, SimValue } from '../module/sdk.ts';
@@ -47,6 +48,10 @@ export type Vec3 = [number, number, number];
 export interface EvaluateOptions {
 	/** Parameter overrides on top of document defaults. */
 	params?: Record<string, unknown>;
+	/** Node ids hidden by viewer interactions (toggleVisibility). */
+	hidden?: readonly string[];
+	/** Node ids highlighted by viewer hover interactions. */
+	highlight?: readonly string[];
 	/** Content locale override (viewer switch). */
 	contentLocale?: string;
 	/** Module registry for expression functions and evaluator node types. */
@@ -272,9 +277,11 @@ export function resolveParameters(
 	compiled: CompiledScene,
 	overrides: Record<string, unknown> = {}
 ): Record<string, unknown> {
-	const params: Record<string, unknown> = {};
-	for (const parameter of compiled.parameters) params[parameter.id] = defaultParameterValue(parameter);
-	for (const [key, value] of Object.entries(overrides)) params[key] = cloneJson(value);
+	const params = resolveParametersFromDefinitions(compiled.parameters, overrides);
+	// Unknown override keys stay available for callers that pass extra values.
+	for (const [key, value] of Object.entries(overrides)) {
+		if (!Object.prototype.hasOwnProperty.call(params, key)) params[key] = cloneJson(value);
+	}
 	return params;
 }
 
@@ -1322,6 +1329,30 @@ export function evaluateFrame(
 					swatch: asString(rawItem.color, '#ffffff')
 				});
 			});
+		}
+	}
+
+	const hidden = opts.hidden && opts.hidden.length > 0 ? new Set(opts.hidden) : null;
+	if (hidden) {
+		for (const item of items) {
+			for (const id of hidden) {
+				if (item.nodeId === id || item.key === id || item.key.startsWith(`${id}/`)) {
+					item.visible = false;
+					break;
+				}
+			}
+		}
+	}
+
+	const highlighted = opts.highlight && opts.highlight.length > 0 ? new Set(opts.highlight) : null;
+	if (highlighted) {
+		for (const item of items) {
+			for (const id of highlighted) {
+				if (item.nodeId === id || item.key === id || item.key.startsWith(`${id}/`)) {
+					item.highlight = Math.max(item.highlight ?? 0, 1);
+					break;
+				}
+			}
 		}
 	}
 

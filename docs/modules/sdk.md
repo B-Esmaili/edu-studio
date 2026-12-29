@@ -97,7 +97,11 @@ is a number or `{ min, max? }`.
 A simulation type has `id`, `title`, `summary`, `tags`, `paramsSchema`,
 `defaultDt`, `create`, `step`, `read` and `outputs` (`{ path, type, summary }`,
 type `number` | `vec3` | `boolean` | `string`). `step` must be pure and must not
-mutate state. Outputs are read with `$sim` bindings and `input.sim`. See
+mutate state. Outputs are read with `$sim` bindings and `input.sim`. A document
+can write `{ "$expr": "parameter.<id>" }` in simulation `params`; core resolves
+those values with the current parameter overrides before schema checks and
+param hashing, so parameters can drive a simulation and invalidate checkpoints.
+The `paramsSchema` must accept the default-parameter result. See
 `math.ode` for a full example.
 
 ## 6. Examples and docs

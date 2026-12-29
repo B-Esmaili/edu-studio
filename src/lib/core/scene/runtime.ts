@@ -56,6 +56,10 @@ export interface ResolvedNodeText {
 export interface RuntimeEvaluateOptions {
 	/** Viewer content locale switch (does not recompile). */
 	contentLocale?: string;
+	/** Node ids hidden by viewer interactions (toggleVisibility). */
+	hidden?: readonly string[];
+	/** Node ids highlighted by viewer hover interactions. */
+	highlight?: readonly string[];
 }
 
 export interface RuntimeProfile {
@@ -77,6 +81,8 @@ export interface SceneRuntime {
 	readonly issues: readonly Diagnostic[];
 	evaluate(time: number, params?: Record<string, unknown>, options?: RuntimeEvaluateOptions): FrameState;
 	inspectSimulations(time: number, params?: Record<string, unknown>): unknown[];
+	/** Drop cached simulation checkpoints for one simulation or all (INTERACT-004). */
+	resetSimulations(simId?: string): void;
 	layoutText(
 		nodeId: string,
 		time: number,
@@ -187,6 +193,8 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 			const contentLocale = options?.contentLocale ?? opts.contentLocale;
 			const evaluateOptions: EvaluateOptions = {
 				...(params ? { params } : {}),
+				...(options?.hidden && options.hidden.length > 0 ? { hidden: options.hidden } : {}),
+				...(options?.highlight && options.highlight.length > 0 ? { highlight: options.highlight } : {}),
 				...(opts.registry ? { registry: opts.registry } : {}),
 				...(contentLocale ? { contentLocale } : {}),
 				...(opts.fonts ? { fonts: opts.fonts } : {}),
@@ -199,6 +207,10 @@ export function createSceneRuntime(doc: SceneDocument, opts: SceneRuntimeOptions
 
 		inspectSimulations(time = 0, params?: Record<string, unknown>): unknown[] {
 			return Object.values(simSnapshotsFor(time, params));
+		},
+
+		resetSimulations(simId?: string): void {
+			simulationRunner.reset(simId);
 		},
 
 		layoutText(

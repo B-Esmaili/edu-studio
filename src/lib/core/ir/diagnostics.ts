@@ -62,6 +62,7 @@ const CODE_SEVERITIES = {
 	SIM_OUTPUT_UNKNOWN: 'error',
 	INT_PARAM_UNKNOWN: 'error',
 	INT_PARAM_RANGE: 'error',
+	INT_PARAM_TYPE: 'error',
 	INT_TARGET_MISSING: 'error',
 
 	// Geometry

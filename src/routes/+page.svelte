@@ -16,6 +16,22 @@
 	import { untrack } from 'svelte';
 	import { formatNumber } from '#lib/core/i18n/format.ts';
 	import type { SceneDocument } from '#lib/core/ir/types.ts';
+	import {
+		applyInteractionActions,
+		createInteractionSession,
+		findPointerInteraction,
+		pointerTargetIds,
+		sessionParameters,
+		setSessionParameter,
+		type InteractionSessionState
+	} from '#lib/core/scene/interactions.ts';
+	import {
+		dragPlaneDelta,
+		rayPlaneIntersection,
+		scalarDragDelta,
+		type DragPlane
+	} from '#lib/core/scene/picking.ts';
+	import { dragParameterValue } from '#lib/core/scene/parameters.ts';
 	import type { FrameState } from '#lib/core/scene/frame.ts';
 	import type { FontProvider } from '#lib/core/text/types.ts';
 	import SceneView from '#lib/render/threlte/SceneView.svelte';
@@ -23,6 +39,7 @@
 	import SceneTree from '#lib/ui/SceneTree.svelte';
 	import DiagnosticsList from '#lib/ui/DiagnosticsList.svelte';
 	import LanguageSwitch from '#lib/ui/LanguageSwitch.svelte';
+	import ControlsPanel from '#lib/ui/ControlsPanel.svelte';
 
 	const registry = getAppRegistry();
 	// Reuse geometry diagnostics across studio updates when specs and definitions do not change.
@@ -41,6 +58,9 @@
 	let stats = $state<Pick<FrameState['stats'], 'items' | 'glyphs' | 'instances' | 'missingGlyphs'> | null>(null);
 	let loadError = $state('');
 	let sceneView: ReturnType<typeof SceneView> | undefined = $state();
+	// Viewer-only interaction state: never written to the document (INTERACT-001/003).
+	let session = $state.raw<InteractionSessionState>(createInteractionSession());
+	let hoverId = $state<string | null>(null);
 
 	const width = $derived(doc.settings.width ?? 1280);
 	const height = $derived(doc.settings.height ?? 720);
@@ -79,6 +99,15 @@
 	const geometryIssues = $derived.by(() => (runtime ? runtime.geometryDiagnostics(0) : []));
 	const issues = $derived([...compiled.issues, ...textIssues, ...geometryIssues]);
 	const duration = $derived(runtime?.duration ?? 0);
+	const parameterValues = $derived(sessionParameters(doc, session));
+	const hiddenNodes = $derived(session.hiddenNodes);
+	const pointerTargets = $derived(pointerTargetIds(doc));
+	const highlightNodes = $derived(
+		hoverId !== null &&
+			doc.interactions.some((interaction) => interaction.control === 'hover' && interaction.target === hoverId)
+			? [hoverId]
+			: []
+	);
 
 	// Wall-clock playback maps time to scene time through the pure playback
 	// controller (ANIM-007); paused/seeked renders one frame.
@@ -133,6 +162,141 @@
 		stats = next;
 	}
 
+	function resetSession(): void {
+		session = createInteractionSession();
+		hoverId = null;
+		drag = null;
+		pointerDown = null;
+	}
+
+	function runActions(actions: Parameters<typeof applyInteractionActions>[2]): void {
+		const result = applyInteractionActions(doc, session, actions, { time, duration });
+		if (result.state !== session) session = result.state;
+		for (const effect of result.effects) {
+			if (effect.kind === 'play') {
+				if (time >= duration) time = 0;
+				playing = true;
+			} else if (effect.kind === 'pause') {
+				playing = false;
+			} else if (effect.kind === 'seek') {
+				playing = false;
+				time = effect.time ?? 0;
+			} else if (effect.kind === 'resetSimulation') {
+				runtime?.resetSimulations(effect.sim);
+			}
+		}
+		if (result.effects.length > 0) sceneView?.renderAt(time);
+	}
+
+	function onControlChange(parameterId: string, value: unknown): void {
+		session = setSessionParameter(doc, session, parameterId, value);
+	}
+
+	function onControlAction(interaction: { actions?: Parameters<typeof applyInteractionActions>[2] }): void {
+		runActions(interaction.actions);
+	}
+
+	interface DragState {
+		pointerId: number;
+		nodeId: string;
+		parameterId: string;
+		plane: DragPlane;
+		planePoint: [number, number, number];
+		startPoint: [number, number, number];
+		startValue: unknown;
+	}
+	let drag: DragState | null = null;
+	let pointerDown: { x: number; y: number; nodeId: string | null; moved: boolean } | null = null;
+
+	function onScenePointerDown(event: PointerEvent): void {
+		if (event.button !== 0 || !sceneView || pointerTargets.length === 0) return;
+		const nodeId = sceneView.pickNode(event.clientX, event.clientY, pointerTargets);
+		pointerDown = { x: event.clientX, y: event.clientY, nodeId, moved: false };
+		if (!nodeId) return;
+		const interaction = findPointerInteraction(doc, nodeId, ['drag']);
+		if (!interaction?.parameter) return;
+		const def = doc.parameters.find((parameter) => parameter.id === interaction.parameter);
+		if (!def || (def.type !== 'number' && def.type !== 'vec3')) return;
+		const plane: DragPlane = interaction.plane ?? 'xz';
+		const ray = sceneView.ray(event.clientX, event.clientY);
+		if (!ray) return;
+		// The drag plane passes through the picked target, not the world origin.
+		const targetItem = sceneView.getState()?.items.find((item) => item.nodeId === nodeId && item.visible);
+		const planePoint: [number, number, number] = targetItem
+			? [targetItem.world[12]!, targetItem.world[13]!, targetItem.world[14]!]
+			: [0, 0, 0];
+		const hit = rayPlaneIntersection(ray.origin, ray.direction, plane, planePoint);
+		if (!hit) return;
+		drag = {
+			pointerId: event.pointerId,
+			nodeId,
+			parameterId: interaction.parameter,
+			plane,
+			planePoint,
+			startPoint: hit,
+			startValue: parameterValues[interaction.parameter]
+		};
+		try {
+			event.currentTarget instanceof HTMLElement && event.currentTarget.setPointerCapture(event.pointerId);
+		} catch {
+			// Pointer capture is optional (synthetic events may not have an active pointer).
+		}
+		event.preventDefault();
+	}
+
+	function onScenePointerMove(event: PointerEvent): void {
+		if (pointerDown && (Math.abs(event.clientX - pointerDown.x) > 4 || Math.abs(event.clientY - pointerDown.y) > 4)) {
+			pointerDown.moved = true;
+		}
+		if (drag && event.pointerId === drag.pointerId && sceneView) {
+			const ray = sceneView.ray(event.clientX, event.clientY);
+			if (!ray) return;
+			const hit = rayPlaneIntersection(ray.origin, ray.direction, drag.plane, drag.planePoint);
+			if (!hit) return;
+			const def = doc.parameters.find((parameter) => parameter.id === drag!.parameterId);
+			if (!def) return;
+			// Apply the total delta from the drag start so step snapping accumulates.
+			const total = dragPlaneDelta(drag.startPoint, hit);
+			const mapped = def.type === 'number' ? scalarDragDelta(drag.plane, total) : total;
+			session = setSessionParameter(doc, session, drag.parameterId, dragParameterValue(def, drag.startValue, mapped));
+			return;
+		}
+		if (!sceneView || pointerTargets.length === 0) return;
+		const nodeId = sceneView.pickNode(event.clientX, event.clientY, pointerTargets);
+		if (nodeId === hoverId) return;
+		hoverId = nodeId;
+		if (nodeId) {
+			const hover = findPointerInteraction(doc, nodeId, ['hover']);
+			if (hover) runActions(hover.actions);
+		}
+	}
+
+	function onScenePointerUp(event: PointerEvent): void {
+		if (drag && event.pointerId === drag.pointerId) {
+			drag = null;
+			pointerDown = null;
+			return;
+		}
+		const down = pointerDown;
+		pointerDown = null;
+		if (!down || down.moved || !down.nodeId || !sceneView) return;
+		const nodeId = sceneView.pickNode(event.clientX, event.clientY, pointerTargets);
+		if (nodeId !== down.nodeId) return;
+		const click = findPointerInteraction(doc, nodeId, ['click']);
+		if (click) runActions(click.actions);
+	}
+
+	function onScenePointerLeave(): void {
+		hoverId = null;
+		if (!drag) pointerDown = null;
+	}
+
+	function onScenePointerCancel(): void {
+		drag = null;
+		pointerDown = null;
+		hoverId = null;
+	}
+
 	function saveJson(): void {
 		if (!browser) return;
 		const text = serializeDocument(doc);
@@ -157,6 +321,7 @@
 			if (result.ok && result.document) {
 				playing = false;
 				time = 0;
+				resetSession();
 				doc = result.document;
 			} else {
 				loadError = result.issues
@@ -172,6 +337,7 @@
 	function onAiDocument(next: SceneDocument): void {
 		playing = false;
 		time = 0;
+		resetSession();
 		doc = next;
 	}
 
@@ -207,18 +373,32 @@
 	<main>
 		<section class="stage">
 			{#if runtime && fonts}
-				<SceneView
-					bind:this={sceneView}
-					{runtime}
-					{fonts}
-					{time}
-					contentLocale={i18n.contentLocale}
-					{registry}
-					{geometryBuildCache}
-					{width}
-					{height}
-					onstats={onStats}
-				/>
+				<div
+					class={`scene-host${hoverId !== null ? ' interactive' : ''}`}
+					role="application"
+					aria-label={i18n.t('studio.previewAlt')}
+					onpointerdown={onScenePointerDown}
+					onpointermove={onScenePointerMove}
+					onpointerup={onScenePointerUp}
+					onpointerleave={onScenePointerLeave}
+					onpointercancel={onScenePointerCancel}
+				>
+					<SceneView
+						bind:this={sceneView}
+						{runtime}
+						{fonts}
+						{time}
+						contentLocale={i18n.contentLocale}
+						params={parameterValues}
+						hidden={hiddenNodes}
+						highlight={highlightNodes}
+						{registry}
+						{geometryBuildCache}
+						{width}
+						{height}
+						onstats={onStats}
+					/>
+				</div>
 				<div class="controls" dir="ltr">
 					<button type="button" onclick={togglePlay}>
 						{playing ? i18n.t('studio.pause') : i18n.t('studio.play')}
@@ -283,6 +463,13 @@
 					<p class="muted">{i18n.t('studio.noScene')}</p>
 				{/if}
 			</section>
+			<ControlsPanel
+				document={doc}
+				contentLocale={i18n.contentLocale}
+				values={parameterValues}
+				onchange={onControlChange}
+				onaction={onControlAction}
+			/>
 			<section class="panel">
 				<h2>{i18n.t('studio.diagnostics')}</h2>
 				<DiagnosticsList issues={issues} locale={i18n.locale} />
@@ -363,6 +550,15 @@
 		flex-direction: column;
 		gap: 0.6rem;
 		min-inline-size: 0;
+	}
+
+	.scene-host {
+		min-inline-size: 0;
+	}
+
+	.scene-host.interactive {
+		cursor: pointer;
+		touch-action: none;
 	}
 
 	.controls {

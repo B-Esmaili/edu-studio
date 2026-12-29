@@ -52,6 +52,7 @@ import {
 	type NormalizedSettings
 } from './normalize.ts';
 import { sortDiagnostics, validateDocument, type ValidationRegistry } from './validate.ts';
+import { resolveSimulationParams } from './simulate.ts';
 
 // ---------------------------------------------------------------------------
 // Public contract
@@ -293,6 +294,13 @@ function compileSimulations(
 	issues: Diagnostic[]
 ): CompiledSimulation[] {
 	const result: CompiledSimulation[] = [];
+	const defaultParams: Record<string, unknown> = {};
+	for (const parameter of doc.parameters) {
+		defaultParams[parameter.id] = parameter.type === 'vec3' ? [...parameter.default] : parameter.default;
+	}
+	const functionLookup = registry
+		? (name: string) => registry.getExpressionFunction(name)
+		: undefined;
 	doc.simulations.forEach((simulation, index) => {
 		const simType = registry?.getSimulationType(simulation.type);
 		if (registry && !simType) {
@@ -306,7 +314,15 @@ function compileSimulations(
 		let outputs: string[] = [];
 		if (simType) {
 			outputs = simType.outputs.map((output) => output.path);
-			const parsed = simType.paramsSchema.safeParse(simulation.params);
+			// Validate the params with default parameter values; runtime resolves
+			// the same `$expr` values with the current overrides.
+			const resolvedParams = resolveSimulationParams(
+				simulation.params,
+				defaultParams,
+				duration,
+				functionLookup
+			);
+			const parsed = simType.paramsSchema.safeParse(resolvedParams);
 			if (!parsed.success) {
 				for (const issue of parsed.error.issues) {
 					const local = issue.path.map((part) => String(part)).join('/');

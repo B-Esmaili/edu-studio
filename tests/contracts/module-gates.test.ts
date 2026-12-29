@@ -134,7 +134,7 @@ describe('module example gate (SDK-003)', () => {
 			}
 		}
 		expect(checked).toBe(declared);
-		expect(checked).toBe(7);
+		expect(checked).toBe(8);
 		expect(listed.size).toBe(declared);
 	});
 });
