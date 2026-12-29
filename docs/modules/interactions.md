@@ -104,6 +104,12 @@ and a timeline of 8 s. Controls:
 
 Simulation params use `$expr` bindings to the parameters, so changing a control
 recomputes the oscillator. The example passes the shared module example gate.
+The browser test "renders the interactive oscillator example in English and
+Persian" in `tests/visual/studio.spec.ts` loads the example, checks the
+localized controls panel, sliders, spring visibility button, a real pointer drag
+on the ball and the moving ball at t = 0 and t = 1. It compares the reviewed
+goldens `oscillator-demo-en-t1.png` and `oscillator-demo-fa-t1.png` (Persian
+caption in RTL).
 
 ## INTERACT-004: simulation reset and determinism
 
@@ -156,6 +162,9 @@ Interaction validation in `core/scene/validate.ts` now checks:
   the controls panel and localized labels, slider changes the scene parameter,
   the button hides and shows a node, hovering the ball highlights it, and a real
   pointer drag in the canvas updates the same session parameter.
+- `tests/visual/studio.spec.ts` test "renders the interactive oscillator example
+  in English and Persian": loads `core.oscillator-demo` in both languages and
+  checks the controls, simulation motion, drag, visibility button and goldens.
 
 ## Known limits
 

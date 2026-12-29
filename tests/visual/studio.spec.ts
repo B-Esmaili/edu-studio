@@ -5,7 +5,7 @@
 import { expect, test } from '@playwright/test';
 import { contentRatio, diffPixels } from '../helpers/pixelDiff.ts';
 import { createSlopeFieldDocument } from '../../src/lib/modules/math/example.ts';
-import { createDemoDocument } from '../../src/lib/modules/core/index.ts';
+import { createDemoDocument, createOscillatorDemoDocument } from '../../src/lib/modules/core/index.ts';
 import {
 	captureOverlay,
 	captureScene,
@@ -816,7 +816,193 @@ test.describe('studio scene rendering', () => {
 		const ball = dragged.items.find((item) => item.key === 'ball')!;
 		expect(ball.world[13]).toBeGreaterThan(0.2);
 		await expect(slider).not.toHaveValue('0');
+		await 		expect(page.getByRole('heading', { name: 'Controls' })).toBeVisible();
+		expect(errors).toEqual([]);
+	});
+
+	test('renders the interactive oscillator example in English and Persian', async ({ page }) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await waitForStudio(page);
+
+		const example = createOscillatorDemoDocument();
+		const enScene = {
+			...example,
+			defaultLocale: 'en',
+			settings: { ...example.settings, contentLocale: 'en' }
+		};
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'oscillator-demo-en.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(enScene), 'utf8')
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return (
+					keys.includes('ball') &&
+					keys.includes('spring') &&
+					keys.includes('anchor') &&
+					keys.includes('title') &&
+					keys.includes('caption') &&
+					!keys.includes('cube')
+				);
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+
+		// INTERACT-002: the controls panel comes from the example parameters and interactions.
 		await expect(page.getByRole('heading', { name: 'Controls' })).toBeVisible();
+		await expect(page.locator('#control-start')).toHaveValue('1');
+		await expect(page.locator('#control-stiffness')).toHaveValue('4');
+		await expect(page.locator('#control-damped')).not.toBeChecked();
+		const panel = page.locator('aside');
+		for (const name of ['Play', 'Pause', 'Reset simulation', 'Hide spring']) {
+			await expect(panel.getByRole('button', { name, exact: true })).toBeVisible();
+		}
+
+		const ballAt = (items: StudioState['items']) => items.find((item) => item.key === 'ball')!.world;
+		const start = await getState(page, 0);
+		expect(start.contentLocale).toBe('en');
+		expect(start.items.find((item) => item.key === 'title')!.text?.text).toBe('Spring oscillator');
+		expect(start.items.find((item) => item.key === 'caption')!.text?.text).toContain('Move the sliders');
+		expect(ballAt(start.items)[12]).toBeCloseTo(1, 4);
+		expect(ballAt(start.items)[13]).toBeCloseTo(0, 4);
+
+		// The core.oscillator simulation moves the ball; t = 0 and t = 1 differ.
+		const atOne = await getState(page, 1);
+		expect(ballAt(atOne.items)[12]).toBeCloseTo(Math.cos(2), 1);
+		const pngEn0 = await captureScene(page, 0);
+		const pngEn1 = await captureScene(page, 1);
+		const moved = diffPixels(await decodePng(page, pngEn0), await decodePng(page, pngEn1));
+		expect(moved.differingPixels).toBeGreaterThan(0);
+		expect(contentRatio(await decodePng(page, pngEn1))).toBeGreaterThan(0.01);
+		const goldenEn = await compareGolden(page, 'oscillator-demo-en-t1', pngEn1);
+		expect(goldenEn.ok, JSON.stringify(goldenEn)).toBe(true);
+
+		// INTERACT-001: changing the start slider drives the simulation parameter.
+		await page.locator('#control-start').evaluate((element) => {
+			const input = element as HTMLInputElement;
+			input.value = '0';
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string; world: number[] }> } };
+				};
+				const ball = win.__eduStudio?.getState().items.find((item) => item.key === 'ball');
+				return ball ? Math.abs(ball.world[12]) < 0.01 : false;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+
+		// Button action: Hide spring toggles the spring arrow visibility.
+		const hideButton = panel.getByRole('button', { name: 'Hide spring', exact: true });
+		await hideButton.click();
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => { items: Array<{ key: string; visible: boolean }> };
+					};
+				};
+				const spring = win.__eduStudio?.getState().items.find((item) => item.key === 'spring');
+				return spring !== undefined && spring.visible === false;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		await hideButton.click();
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => { items: Array<{ key: string; visible: boolean }> };
+					};
+				};
+				const spring = win.__eduStudio?.getState().items.find((item) => item.key === 'spring');
+				return spring !== undefined && spring.visible === true;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+
+		// INTERACT-003: drag the ball at the centre; the drag interaction updates the start parameter.
+		await getState(page, 0);
+		const canvas = page.locator('.scene-view canvas').first();
+		const canvasBox = await canvas.boundingBox();
+		expect(canvasBox).not.toBeNull();
+		const cx = canvasBox!.x + canvasBox!.width / 2;
+		const cy = canvasBox!.y + canvasBox!.height / 2;
+		await page.mouse.move(cx, cy);
+		await page.mouse.down();
+		await page.mouse.move(cx + 14, cy, { steps: 4 });
+		await page.mouse.move(cx + 28, cy, { steps: 4 });
+		await page.mouse.up();
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string; world: number[] }> } };
+				};
+				const ball = win.__eduStudio?.getState().items.find((item) => item.key === 'ball');
+				return ball !== undefined && ball.world[12] > 0.2;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		await expect(page.locator('#control-start')).not.toHaveValue('0');
+
+		// Persian variant: localized title, caption, controls and RTL UI.
+		const faScene = {
+			...example,
+			defaultLocale: 'fa',
+			settings: { ...example.settings, contentLocale: 'fa', digits: 'native' }
+		};
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'oscillator-demo-fa.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(faScene), 'utf8')
+		});
+		await page.selectOption('select', 'fa');
+		await page.getByRole('button', { name: 'فارسی' }).click();
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => {
+							contentLocale: string;
+							items: Array<{ key: string; text?: { text: string } }>;
+						};
+					};
+				};
+				const state = win.__eduStudio?.getState();
+				const title = state?.items.find((item) => item.key === 'title');
+				return state?.contentLocale === 'fa' && title?.text?.text === 'نوسان‌گر فنر';
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+		await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+		await expect(page.getByRole('heading', { name: 'کنترل‌ها' })).toBeVisible();
+		await expect(page.locator('label[for="control-start"]')).toHaveText('جایگاه آغازین');
+		await expect(page.locator('label[for="control-stiffness"]')).toHaveText('سختی فنر');
+		await expect(page.locator('aside').getByRole('button', { name: 'بازنشانی شبیه‌سازی', exact: true })).toBeVisible();
+		const faStart = await getState(page, 0);
+		const faCaption = faStart.items.find((item) => item.key === 'caption')!;
+		expect(faCaption.text?.dir).toBe('rtl');
+		expect(faCaption.text?.text).toContain('لغزنده‌ها');
+		const faAtOne = await getState(page, 1);
+		expect(ballAt(faAtOne.items)[12]).toBeCloseTo(Math.cos(2), 1);
+		const pngFa = await captureScene(page, 1);
+		expect(contentRatio(await decodePng(page, pngFa))).toBeGreaterThan(0.01);
+		const goldenFa = await compareGolden(page, 'oscillator-demo-fa-t1', pngFa);
+		expect(goldenFa.ok, JSON.stringify(goldenFa)).toBe(true);
 		expect(errors).toEqual([]);
 	});
 });
