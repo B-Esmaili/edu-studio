@@ -4,6 +4,7 @@
 
 import { expect, test } from '@playwright/test';
 import { contentRatio, diffPixels } from '../helpers/pixelDiff.ts';
+import { createSlopeFieldDocument } from '../../src/lib/modules/math/example.ts';
 import {
 	captureOverlay,
 	captureScene,
@@ -512,6 +513,114 @@ test.describe('studio scene rendering', () => {
 		expect(contentRatio(overlay, [0, 0, 0])).toBeGreaterThan(0.005);
 		const golden = await compareGolden(page, 'phase6-fa-t1.2', png);
 		expect(golden.ok, JSON.stringify(golden)).toBe(true);
+		expect(errors).toEqual([]);
+	});
+
+	test('renders the slope-field example in English and Persian', async ({ page }) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await waitForStudio(page);
+
+		const example = createSlopeFieldDocument();
+		const enScene = {
+			...example,
+			defaultLocale: 'en',
+			settings: { ...example.settings, contentLocale: 'en' }
+		};
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'slope-field-en.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(enScene), 'utf8')
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return (
+					keys.includes('field/arrow-8-8') &&
+					keys.includes('field/point') &&
+					keys.includes('axes/axis-x') &&
+					keys.includes('caption/text') &&
+					!keys.includes('ball')
+				);
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+
+		const start = await getState(page, 0);
+		expect(start.contentLocale).toBe('en');
+		const arrows = start.items.filter((item) => item.key.startsWith('field/arrow-'));
+		// 11 x 11 cells minus the zero vector at the origin.
+		expect(arrows).toHaveLength(120);
+		expect(arrows.every((item) => item.visible)).toBe(true);
+		const caption = start.items.find((item) => item.key === 'caption/text')!;
+		expect(caption.text?.text).toContain('RK4 solution');
+		expect(caption.text?.dir).toBe('ltr');
+		const pointAt = (time: number, items: StudioState['items']) =>
+			items.find((item) => item.key === 'field/point')!.world;
+		const pointStart = pointAt(0, start.items);
+		expect(pointStart[12]).toBeCloseTo(2, 4);
+		expect(pointStart[13]).toBeCloseTo(0, 4);
+		const atOne = await getState(page, 1);
+		const pointLater = pointAt(1, atOne.items);
+		expect(pointLater[12]).toBeCloseTo(2 * Math.cos(1), 4);
+		expect(pointLater[13]).toBeCloseTo(2 * Math.sin(1), 4);
+
+		const pngEn0 = await captureScene(page, 0);
+		const pngEn1 = await captureScene(page, 1);
+		const imageEn = await decodePng(page, pngEn1);
+		expect(contentRatio(imageEn)).toBeGreaterThan(0.01);
+		const moved = diffPixels(await decodePng(page, pngEn0), imageEn);
+		expect(moved.differingPixels).toBeGreaterThan(0);
+		const goldenEn = await compareGolden(page, 'slope-field-en-t1', pngEn1);
+		expect(goldenEn.ok, JSON.stringify(goldenEn)).toBe(true);
+
+		const faScene = {
+			...example,
+			defaultLocale: 'fa',
+			settings: { ...example.settings, contentLocale: 'fa', digits: 'native' }
+		};
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'slope-field-fa.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(faScene), 'utf8')
+		});
+		await page.selectOption('select', 'fa');
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => {
+							contentLocale: string;
+							items: Array<{ key: string; text?: { text: string } }>;
+						};
+					};
+				};
+				const state = win.__eduStudio?.getState();
+				const caption = state?.items.find((item) => item.key === 'caption/text');
+				return (
+					state?.contentLocale === 'fa' &&
+					(caption?.text?.text.includes('رانگ') ?? false)
+				);
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+		const fa = await getState(page, 1);
+		const faCaption = fa.items.find((item) => item.key === 'caption/text')!;
+		expect(faCaption.text?.dir).toBe('rtl');
+		expect(faCaption.text?.text).toContain('نقطه');
+		const faPoint = pointAt(1, fa.items);
+		expect(faPoint[12]).toBeCloseTo(2 * Math.cos(1), 4);
+		expect(faPoint[13]).toBeCloseTo(2 * Math.sin(1), 4);
+		const pngFa = await captureScene(page, 1);
+		const imageFa = await decodePng(page, pngFa);
+		expect(contentRatio(imageFa)).toBeGreaterThan(0.01);
+		const goldenFa = await compareGolden(page, 'slope-field-fa-t1', pngFa);
+		expect(goldenFa.ok, JSON.stringify(goldenFa)).toBe(true);
 		expect(errors).toEqual([]);
 	});
 });

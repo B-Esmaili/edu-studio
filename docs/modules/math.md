@@ -113,7 +113,13 @@ Expressions can also read outputs, for example `sim["ode"].x`. Use
 to show a trajectory point on the direction field. `runtime.inspectSimulations(time, params)`
 returns the snapshots with step, time, parameter hash and outputs.
 
-## Examples (MATH-007)
+The `math.slope-field` example has a visual test in
+`tests/visual/studio.spec.ts`. It loads the example in English and Persian,
+checks the 120 arrows and the moving state point at t = 0 and t = 1, checks the
+English and Persian captions and RTL direction, and compares the goldens
+`slope-field-en-t1.png` and `slope-field-fa-t1.png`.
+
+## Examples (MATH-007, MATH-008)
 
 | Example id | Shows |
 |---|---|
@@ -121,9 +127,14 @@ returns the snapshots with step, time, parameter hash and outputs.
 | `math.unit-circle` | axes, `math.unitCircle` with an animated `props.angle`, a following `math.angleArc` with rays, and a caption |
 | `math.polar-curves` | axes, a polar rose (`math.polarCurve`) and a parametric spiral (`math.parametricCurve`) with `draw` animations |
 | `math.vector-field` | axes, a rotation `math.vectorField`, a circular `math.polarCurve` path and a caption |
+| `math.slope-field` | axes, the `math.slopeField` of `x' = -y, y' = x`, a dot bound to the `math.ode` RK4 solution with `$sim`, and a caption |
 
 Every example has an English and a Persian variant, validates, compiles and
-evaluates. The projection in `math.vector-projection` binds to the vector
+evaluates. `math.slope-field` shows the `$sim` binding to the `ode` simulation:
+
+```json
+{ "$sim": { "sim": "ode", "path": "position" } }
+``` The projection in `math.vector-projection` binds to the vector
 nodes:
 
 ```json
@@ -152,4 +163,4 @@ registry (`tests/unit/ai/evals.test.ts`).
 - Items from evaluator nodes use world space only.
 - Curves and angle arcs lie in the XY plane; `math.vectorField` and `math.slopeField` have no 3D mode.
 - `math.ode` integrates 2D systems (x and y) only; there is no 3D state and no `path` output.
-- The `ode` simulation example document is not added yet; tests use inline scenes.
+- The `math.slope-field` example shows the moving state point only; it does not draw the full trajectory.

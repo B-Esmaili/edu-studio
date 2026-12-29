@@ -1144,7 +1144,8 @@ describe('module registration, docs and example', () => {
 			'vector-projection',
 			'unit-circle',
 			'polar-curves',
-			'vector-field'
+			'vector-field',
+			'slope-field'
 		]);
 		const expectedKeys: Record<string, string[]> = {
 			'vector-projection': ['axes/axis-x', 'vec-a/arrow', 'proj/projected', 'caption/text'],
@@ -1158,7 +1159,8 @@ describe('module registration, docs and example', () => {
 				'caption/text'
 			],
 			'polar-curves': ['axes/axis-x', 'rose/curve-0', 'spiral/curve-0', 'caption/text'],
-			'vector-field': ['axes/axis-x', 'field/arrow-3-4', 'path/curve-0', 'caption/text']
+			'vector-field': ['axes/axis-x', 'field/arrow-3-4', 'path/curve-0', 'caption/text'],
+			'slope-field': ['axes/axis-x', 'field/arrow-8-8', 'field/point', 'caption/text']
 		};
 		for (const example of mathExamples) {
 			const validation = validateDocument(example.document, { registry: REGISTRY });
@@ -1185,11 +1187,29 @@ describe('module registration, docs and example', () => {
 		expect(last[1]).toBeCloseTo(0.35 * Math.sin(Math.PI / 2), 4);
 	});
 
+	it('binds the slope field example point to its ODE simulation', () => {
+		const example = mathExamples.find((item) => item.id === 'slope-field')!;
+		const rt = createSceneRuntime(example.document, { registry: REGISTRY });
+		const start = rt.evaluate(0);
+		expect(start.sim.ode?.outputs.position).toEqual([2, 0, 0]);
+		const pointStart = worldPosition(itemOf(start.items, 'field/point'));
+		expect(pointStart[0]).toBeCloseTo(2, 5);
+		const pointStartY = pointStart[1];
+		expect(pointStartY).toBeCloseTo(0, 5);
+		const later = rt.evaluate(1);
+		const point = worldPosition(itemOf(later.items, 'field/point'));
+		expect(point[0]).toBeCloseTo(2 * Math.cos(1), 3);
+		expect(point[1]).toBeCloseTo(2 * Math.sin(1), 3);
+		const fa = rt.evaluate(1, undefined, { contentLocale: 'fa' });
+		expect(itemOf(fa.items, 'caption/text').text!.dir).toBe('rtl');
+	});
+
 	it('includes the math module in the app registry', () => {
 		expect(REGISTRY.listNodeTypes()).toContain('math.vector');
 		expect(REGISTRY.listExamples('vector').some((example) => example.id === 'math.vector-projection')).toBe(true);
 		expect(REGISTRY.listExamples('circle').some((example) => example.id === 'math.unit-circle')).toBe(true);
 		expect(REGISTRY.listExamples('polar').some((example) => example.id === 'math.polar-curves')).toBe(true);
 		expect(REGISTRY.listExamples('field').some((example) => example.id === 'math.vector-field')).toBe(true);
+		expect(REGISTRY.listExamples('slope').some((example) => example.id === 'math.slope-field')).toBe(true);
 	});
 });

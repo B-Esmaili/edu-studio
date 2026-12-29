@@ -2,19 +2,26 @@
 // Registration is pure; tests use createCoreRegistry or createRegistry directly.
 
 import { createRegistry } from '../core/module/registry.ts';
-import type { ModuleRegistry, RegistryEnv } from '../core/module/sdk.ts';
+import type { DomainModule, ModuleRegistry, RegistryEnv } from '../core/module/sdk.ts';
 import { coreModule, CORE_REGISTRY_ENV } from './core/index.ts';
 import { mathModule } from './math/index.ts';
+import { sampleModule } from './sample/index.ts';
 
 export { createVectorProjectionDocument } from './math/example.ts';
+export { createSampleDocument } from './sample/index.ts';
+
+/** Domain modules registered in the app, in dependency order. */
+export function appModules(): DomainModule[] {
+	return [coreModule(), mathModule(), sampleModule()];
+}
 
 export function createAppRegistry(env: RegistryEnv = CORE_REGISTRY_ENV): ModuleRegistry {
-	return createRegistry([coreModule(), mathModule()], env);
+	return createRegistry(appModules(), env);
 }
 
 let defaultRegistry: ModuleRegistry | null = null;
 
-/** Shared app registry (core and math modules). */
+/** Shared app registry (core, math and sample modules). */
 export function getAppRegistry(): ModuleRegistry {
 	if (!defaultRegistry) defaultRegistry = createAppRegistry();
 	return defaultRegistry;

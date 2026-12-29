@@ -1,6 +1,6 @@
-// Example scenes for the math module (Phase 7, MATH-007): vector projection,
-// unit circle, polar and parametric curves, and a vector field, in English and
-// Persian.
+// Example scenes for the math module (Phase 7, MATH-007/MATH-008): vector
+// projection, unit circle, polar and parametric curves, a vector field and a
+// slope field with an ODE solution, in English and Persian.
 
 import type { SceneDocument } from '../../core/ir/types.ts';
 import type { ModuleExample } from '../../core/module/sdk.ts';
@@ -300,6 +300,77 @@ export function createVectorFieldDocument(): SceneDocument {
 	} as unknown as SceneDocument;
 }
 
+export function createSlopeFieldDocument(): SceneDocument {
+	return {
+		format: 'edu-scene',
+		irVersion: 1,
+		id: '9d4a5f6b-7c8e-4d9f-8a0b-2c3d4e5f6a71',
+		revision: 1,
+		defaultLocale: 'en',
+		meta: {
+			title: localized('Slope field and ODE solution', 'میدان شیب و جواب معادله دیفرانسیلی')
+		},
+		modules: [
+			{ id: 'core', range: '^1.0.0' },
+			{ id: 'math', range: '^0.1.0' }
+		],
+		settings: { width: 1280, height: 720, fps: 30, background: '#0f172a' },
+		parameters: [],
+		definitions: {},
+		nodes: [
+			{
+				id: 'axes',
+				type: 'math.axes',
+				props: { span: [-3, 3, -3, 3], step: 1, labels: true },
+				material: { color: '#64748b' }
+			},
+			{
+				id: 'field',
+				type: 'math.slopeField',
+				props: {
+					fx: '-y',
+					fy: 'x',
+					domain: [-3, 3, -3, 3],
+					nx: 11,
+					ny: 11,
+					scale: 0.35,
+					normalize: true,
+					point: { $sim: { sim: 'ode', path: 'position' } },
+					pointRadius: 0.1,
+					pointColor: '#fbbf24'
+				},
+				material: { color: '#34d399' }
+			},
+			{
+				id: 'caption',
+				type: 'core.caption',
+				props: {
+					text: localized(
+						'x\' = -y, y\' = x: the dot follows the RK4 solution from (2, 0).',
+						'x\' = -y، y\' = x: نقطه جواب روش رانگ-کوتای مرتبه چهار را از (2, 0) دنبال می‌کند.'
+					)
+				},
+				material: { color: '#cbd5e1' }
+			}
+		],
+		simulations: [
+			{
+				id: 'ode',
+				type: 'math.ode',
+				params: { fx: '-y', fy: 'x', x0: 2, y0: 0, method: 'rk4' },
+				dt: 1 / 60
+			}
+		],
+		animations: [
+			{ id: 'field-in', target: 'field', kind: 'create', start: 0, duration: 0.8 },
+			{ id: 'caption-in', target: 'caption', kind: 'create', start: 0.6, duration: 0.5 }
+		],
+		timelineGroups: [],
+		interactions: [],
+		assets: []
+	} as unknown as SceneDocument;
+}
+
 export const mathExamples: ModuleExample[] = [
 	{
 		id: 'vector-projection',
@@ -324,5 +395,11 @@ export const mathExamples: ModuleExample[] = [
 		title: 'Vector field',
 		summary: 'Axes, a rotation vector field, a circular path and a caption in English and Persian.',
 		document: createVectorFieldDocument()
+	},
+	{
+		id: 'slope-field',
+		title: 'Slope field and ODE solution',
+		summary: 'Axes, the slope field of x\' = -y, y\' = x, a dot bound to the RK4 solution and a caption in English and Persian.',
+		document: createSlopeFieldDocument()
 	}
 ];
