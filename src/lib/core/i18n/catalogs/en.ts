@@ -142,6 +142,8 @@ const en = {
 	'studio.noScene': 'The scene has no nodes.',
 	'studio.save': 'Save JSON',
 	'studio.load': 'Load JSON',
+	'studio.examples': 'Examples',
+	'studio.chooseExample': 'Choose an example…',
 	'studio.loadError': 'The file is not a valid scene: {detail}',
 	'studio.aiTitle': 'AI assistant',
 	'studio.aiPromptPlaceholder': 'Describe the scene you want…',

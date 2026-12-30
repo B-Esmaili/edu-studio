@@ -3,7 +3,7 @@
 // evaluate (the smoke render gate) in English and Persian.
 
 import { describe, expect, it } from 'vitest';
-import { createAppRegistry, appModules } from '../../src/lib/modules/index.ts';
+import { createAppRegistry, appModules, findExampleDocument } from '../../src/lib/modules/index.ts';
 import { validateDocument } from '../../src/lib/core/scene/validate.ts';
 import { compileScene } from '../../src/lib/core/scene/compile.ts';
 import { createSceneRuntime } from '../../src/lib/core/scene/runtime.ts';
@@ -105,6 +105,7 @@ describe('module example gate (SDK-003)', () => {
 				const key = example.id.includes('.') ? example.id : `${moduleId}.${example.id}`;
 				expect(listed.has(key), `${key} listed`).toBe(true);
 				expect(listed.get(key)?.module, `${key} module`).toBe(moduleId);
+				expect(findExampleDocument(key), `${key} example picker lookup`).toEqual(example.document);
 				expect(
 					descriptor.modules.find((item) => item.id === moduleId)?.examples,
 					`${key} in descriptor`
@@ -136,5 +137,6 @@ describe('module example gate (SDK-003)', () => {
 		expect(checked).toBe(declared);
 		expect(checked).toBe(8);
 		expect(listed.size).toBe(declared);
+		expect(findExampleDocument('core.unknown-example')).toBeUndefined();
 	});
 });

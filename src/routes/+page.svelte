@@ -2,7 +2,7 @@
 	import { browser } from '$app/env';
 	import { i18n } from '#lib/ui/i18n.svelte.ts';
 	import { createDemoDocument } from '#lib/modules/core/index.ts';
-	import { getAppRegistry } from '#lib/modules/index.ts';
+	import { findExampleDocument, getAppRegistry } from '#lib/modules/index.ts';
 	import { createSceneRuntime, createGeometryDiagnosticsCache, createGeometryBuildCache, type SceneRuntime } from '#lib/core/scene/runtime.ts';
 	import { compileScene } from '#lib/core/scene/compile.ts';
 	import { serializeDocument } from '#lib/core/ir/serialize.ts';
@@ -58,6 +58,16 @@
 	let stats = $state<Pick<FrameState['stats'], 'items' | 'glyphs' | 'instances' | 'missingGlyphs'> | null>(null);
 	let loadError = $state('');
 	let sceneView: ReturnType<typeof SceneView> | undefined = $state();
+	let exampleId = $state('');
+	const exampleGroups: Array<{ module: string; items: Array<{ id: string; title: string }> }> = [];
+	for (const example of registry.listExamples()) {
+		let group = exampleGroups.find((item) => item.module === example.module);
+		if (!group) {
+			group = { module: example.module, items: [] };
+			exampleGroups.push(group);
+		}
+		group.items.push({ id: example.id, title: example.title });
+	}
 	// Viewer-only interaction state: never written to the document (INTERACT-001/003).
 	let session = $state.raw<InteractionSessionState>(createInteractionSession());
 	let hoverId = $state<string | null>(null);
@@ -321,6 +331,7 @@
 			if (result.ok && result.document) {
 				playing = false;
 				time = 0;
+				exampleId = '';
 				resetSession();
 				doc = result.document;
 			} else {
@@ -334,9 +345,30 @@
 		}
 	}
 
+	function openExample(id: string): void {
+		exampleId = id;
+		if (!id) return;
+		loadError = '';
+		const source = findExampleDocument(id);
+		if (!source) return;
+		const result = loadDocument(source, { registry: registry as never });
+		if (result.ok && result.document) {
+			playing = false;
+			time = 0;
+			resetSession();
+			doc = result.document;
+		} else {
+			loadError = result.issues
+				.slice(0, 3)
+				.map((issue) => issue.hint ?? issue.code)
+				.join(' · ');
+		}
+	}
+
 	function onAiDocument(next: SceneDocument): void {
 		playing = false;
 		time = 0;
+		exampleId = '';
 		resetSession();
 		doc = next;
 	}
@@ -351,6 +383,23 @@
 		<h1>{i18n.t('app.title')}</h1>
 		<LanguageSwitch />
 		<div class="actions">
+			<label class="example-picker">
+				{i18n.t('studio.examples')}
+				<select
+					value={exampleId}
+					aria-label={i18n.t('studio.examples')}
+					onchange={(event) => openExample(event.currentTarget.value)}
+				>
+					<option value="">{i18n.t('studio.chooseExample')}</option>
+					{#each exampleGroups as group (group.module)}
+						<optgroup label={group.module}>
+							{#each group.items as example (example.id)}
+								<option value={example.id}>{example.title}</option>
+							{/each}
+						</optgroup>
+					{/each}
+				</select>
+			</label>
 			<button type="button" onclick={saveJson}>{i18n.t('studio.save')}</button>
 			<label class="file-button">
 				{i18n.t('studio.load')}
@@ -573,7 +622,8 @@
 		min-inline-size: 120px;
 	}
 
-	.speed {
+	.speed,
+	.example-picker {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35rem;
@@ -581,13 +631,15 @@
 		color: #cbd5e1;
 	}
 
-	.speed select {
+	.speed select,
+	.example-picker select {
 		font: inherit;
 		padding: 0.2rem 0.35rem;
 		border-radius: 0.375rem;
 		border: 1px solid #475569;
 		background: #1e293b;
 		color: #e2e8f0;
+		max-inline-size: 15rem;
 	}
 
 	.time,

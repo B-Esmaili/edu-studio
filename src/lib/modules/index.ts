@@ -3,6 +3,7 @@
 
 import { createRegistry } from '../core/module/registry.ts';
 import type { DomainModule, ModuleRegistry, RegistryEnv } from '../core/module/sdk.ts';
+import type { SceneDocument } from '../core/ir/types.ts';
 import { coreModule, CORE_REGISTRY_ENV } from './core/index.ts';
 import { mathModule } from './math/index.ts';
 import { sampleModule } from './sample/index.ts';
@@ -18,6 +19,21 @@ export function appModules(): DomainModule[] {
 
 export function createAppRegistry(env: RegistryEnv = CORE_REGISTRY_ENV): ModuleRegistry {
 	return createRegistry(appModules(), env);
+}
+
+/**
+ * Find a built-in example document by its registry key (`<module>.<example>` or
+ * a full example id). Returns a fresh document object, or undefined.
+ */
+export function findExampleDocument(id: string): SceneDocument | undefined {
+	for (const module of appModules()) {
+		const moduleId = module.manifest.id;
+		for (const example of module.examples ?? []) {
+			const key = example.id.includes('.') ? example.id : `${moduleId}.${example.id}`;
+			if (key === id) return example.document;
+		}
+	}
+	return undefined;
 }
 
 let defaultRegistry: ModuleRegistry | null = null;

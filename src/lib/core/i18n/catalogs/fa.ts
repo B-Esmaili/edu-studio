@@ -143,6 +143,8 @@ const fa = {
 	'studio.noScene': 'صحنه هیچ گره‌ای ندارد.',
 	'studio.save': 'ذخیره JSON',
 	'studio.load': 'بارگذاری JSON',
+	'studio.examples': 'نمونه‌ها',
+	'studio.chooseExample': 'یک نمونه انتخاب کنید…',
 	'studio.loadError': 'فایل صحنه معتبر نیست: {detail}',
 	'studio.aiTitle': 'دستیار هوش مصنوعی',
 	'studio.aiPromptPlaceholder': 'صحنه‌ای را که می‌خواهید توصیف کنید…',

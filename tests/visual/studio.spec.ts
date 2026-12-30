@@ -820,6 +820,69 @@ test.describe('studio scene rendering', () => {
 		expect(errors).toEqual([]);
 	});
 
+	test('opens built-in examples from the example picker without loading files', async ({ page }) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await waitForStudio(page);
+
+		const picker = page.getByRole('combobox', { name: 'Examples' });
+		const values = await picker
+			.locator('option')
+			.evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+		expect(values).toContain('core.oscillator-demo');
+		expect(values).toContain('math.unit-circle');
+		expect(values).toContain('math.slope-field');
+
+		// Core example: opens the interactive oscillator with its controls panel.
+		await picker.selectOption('core.oscillator-demo');
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return (
+					keys.includes('ball') &&
+					keys.includes('spring') &&
+					keys.includes('anchor') &&
+					!keys.includes('cube')
+				);
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+		await expect(page.getByRole('heading', { name: 'Controls' })).toBeVisible();
+		await expect(page.locator('#control-start')).toHaveValue('1');
+		await expect(page.locator('#control-damped')).not.toBeChecked();
+		await expect(picker).toHaveValue('core.oscillator-demo');
+
+		// Math example: opens from the same picker and has no controls.
+		await picker.selectOption('math.slope-field');
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return (
+					keys.includes('field/arrow-8-8') &&
+					keys.includes('field/point') &&
+					keys.includes('caption/text') &&
+					!keys.includes('ball')
+				);
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+		await expect(page.getByText('This scene has no controls.')).toBeVisible();
+		await expect(picker).toHaveValue('math.slope-field');
+
+		// The picker label and placeholder follow the UI language (RTL).
+		await page.getByRole('button', { name: 'فارسی' }).click();
+		await expect(page.getByRole('combobox', { name: 'نمونه‌ها' })).toBeVisible();
+		expect(errors).toEqual([]);
+	});
+
 	test('renders the interactive oscillator example in English and Persian', async ({ page }) => {
 		const errors: string[] = [];
 		page.on('pageerror', (error) => errors.push(error.message));
