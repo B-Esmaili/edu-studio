@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { contentRatio, diffPixels } from '../helpers/pixelDiff.ts';
 import { createSlopeFieldDocument } from '../../src/lib/modules/math/example.ts';
+import { createPendulumDocument } from '../../src/lib/modules/physics/example.ts';
 import { createDemoDocument, createOscillatorDemoDocument } from '../../src/lib/modules/core/index.ts';
 import {
 	captureOverlay,
@@ -1227,6 +1228,7 @@ test.describe('studio scene rendering', () => {
 		expect(values).toContain('core.oscillator-demo');
 		expect(values).toContain('math.unit-circle');
 		expect(values).toContain('math.slope-field');
+		expect(values).toContain('physics.pendulum-demo');
 
 		// Core example: opens the interactive oscillator with its controls panel.
 		await picker.selectOption('core.oscillator-demo');
@@ -1460,6 +1462,111 @@ test.describe('studio scene rendering', () => {
 		const pngFa = await captureScene(page, 1);
 		expect(contentRatio(await decodePng(page, pngFa))).toBeGreaterThan(0.01);
 		const goldenFa = await compareGolden(page, 'oscillator-demo-fa-t1', pngFa);
+		expect(goldenFa.ok, JSON.stringify(goldenFa)).toBe(true);
+		expect(errors).toEqual([]);
+	});
+
+	test('renders the pendulum example in English and Persian', async ({ page }) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await waitForStudio(page);
+
+		const example = createPendulumDocument();
+		const enScene = {
+			...example,
+			defaultLocale: 'en',
+			settings: { ...example.settings, contentLocale: 'en' }
+		};
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'physics-pendulum-en.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(enScene), 'utf8')
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return (
+					keys.includes('pendulum-view/bob') &&
+					keys.includes('pendulum-view/rod') &&
+					keys.includes('pendulum-view/pivot') &&
+					keys.includes('pendulum-caption/text') &&
+					keys.includes('support') &&
+					!keys.includes('ball')
+				);
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+
+		const bobAt = (items: StudioState['items']) =>
+			items.find((item) => item.key === 'pendulum-view/bob')!.world;
+		const start = await getState(page, 0);
+		expect(start.contentLocale).toBe('en');
+		const caption = start.items.find((item) => item.key === 'pendulum-caption/text')!;
+		expect(caption.text?.text).toContain('Pendulum');
+		expect(caption.text?.dir).toBe('ltr');
+		const bobStart = bobAt(start.items);
+		expect(bobStart[12]).toBeCloseTo(2 * Math.sin(1), 4);
+		expect(bobStart[13]).toBeCloseTo(2.4 - 2 * Math.cos(1), 4);
+		const atOne = await getState(page, 1);
+		const bobLater = bobAt(atOne.items);
+		expect(Math.abs(bobLater[12] - bobStart[12])).toBeGreaterThan(0.5);
+		expect(bobLater[13]).toBeGreaterThan(2.4 - 2);
+		expect(bobLater[13]).toBeLessThan(2.4);
+
+		const pngEn0 = await captureScene(page, 0);
+		const pngEn1 = await captureScene(page, 1);
+		const imageEn = await decodePng(page, pngEn1);
+		expect(contentRatio(imageEn)).toBeGreaterThan(0.005);
+		const moved = diffPixels(await decodePng(page, pngEn0), imageEn);
+		expect(moved.differingPixels).toBeGreaterThan(0);
+		const goldenEn = await compareGolden(page, 'physics-pendulum-en-t1', pngEn1);
+		expect(goldenEn.ok, JSON.stringify(goldenEn)).toBe(true);
+
+		const faScene = {
+			...example,
+			defaultLocale: 'fa',
+			settings: { ...example.settings, contentLocale: 'fa', digits: 'native' }
+		};
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'physics-pendulum-fa.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(faScene), 'utf8')
+		});
+		await page.selectOption('select', 'fa');
+		await page.getByRole('button', { name: 'فارسی' }).click();
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => {
+							contentLocale: string;
+							items: Array<{ key: string; text?: { text: string } }>;
+						};
+					};
+				};
+				const state = win.__eduStudio?.getState();
+				const caption = state?.items.find((item) => item.key === 'pendulum-caption/text');
+				return state?.contentLocale === 'fa' && (caption?.text?.text.includes('آونگ') ?? false);
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+		await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+		await expect(page.getByText('این صحنه کنترل ندارد.')).toBeVisible();
+		const fa = await getState(page, 1);
+		const faCaption = fa.items.find((item) => item.key === 'pendulum-caption/text')!;
+		expect(faCaption.text?.dir).toBe('rtl');
+		const faBob = bobAt(fa.items);
+		expect(faBob[12]).toBeCloseTo(bobLater[12], 3);
+		expect(faBob[13]).toBeCloseTo(bobLater[13], 3);
+		const pngFa = await captureScene(page, 1);
+		const imageFa = await decodePng(page, pngFa);
+		expect(contentRatio(imageFa)).toBeGreaterThan(0.005);
+		const goldenFa = await compareGolden(page, 'physics-pendulum-fa-t1', pngFa);
 		expect(goldenFa.ok, JSON.stringify(goldenFa)).toBe(true);
 		expect(errors).toEqual([]);
 	});

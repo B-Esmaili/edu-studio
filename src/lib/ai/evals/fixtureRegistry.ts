@@ -471,6 +471,155 @@ export function fixtureMathModule() {
 	});
 }
 
+// Minimal fixture copy of the physics.pendulum simulation and the physics nodes
+// used by the physics eval fixtures (PHYS-002, PHYS-003).
+interface FixturePendulumState extends Record<string, unknown> {
+	theta: number;
+	omega: number;
+	t: number;
+	length: number;
+	gravity: number;
+	damping: number;
+}
+
+const fixturePendulumParamsSchema = z.strictObject({
+	length: z.number().positive().optional(),
+	gravity: z.number().positive().optional(),
+	damping: z.number().nonnegative().optional(),
+	theta0: z.number().optional(),
+	omega0: z.number().optional()
+});
+
+function fixturePendulum(state: FixturePendulumState) {
+	return {
+		theta: fixtureNumber(state.theta, 0.9),
+		omega: fixtureNumber(state.omega, 0),
+		t: fixtureNumber(state.t, 0),
+		length: Math.max(1e-6, fixtureNumber(state.length, 2)),
+		gravity: Math.max(1e-6, fixtureNumber(state.gravity, 9.8)),
+		damping: Math.max(0, fixtureNumber(state.damping, 0))
+	};
+}
+
+const fixturePendulumSimulation = {
+	id: 'physics.pendulum',
+	title: 'Pendulum',
+	titleFa: 'آونگ',
+	summary: 'Nonlinear pendulum with fixed-step semi-implicit Euler.',
+	tags: ['simulation', 'pendulum', 'physics'],
+	paramsSchema: fixturePendulumParamsSchema as unknown as SimulationTypeDef<
+		FixturePendulumState,
+		Record<string, unknown>
+	>['paramsSchema'],
+	defaultDt: 1 / 120,
+	create(params: Record<string, unknown>, _seed: number): FixturePendulumState {
+		return {
+			theta: fixtureNumber(params.theta0, 0.9),
+			omega: fixtureNumber(params.omega0, 0),
+			t: 0,
+			length: Math.max(1e-6, fixtureNumber(params.length, 2)),
+			gravity: Math.max(1e-6, fixtureNumber(params.gravity, 9.8)),
+			damping: Math.max(0, fixtureNumber(params.damping, 0))
+		};
+	},
+	step(
+		state: FixturePendulumState,
+		_params: Record<string, unknown>,
+		dt: number
+	): FixturePendulumState {
+		const current = fixturePendulum(state);
+		const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+		const acceleration =
+			-(current.gravity / current.length) * Math.sin(current.theta) - current.damping * current.omega;
+		const omega = current.omega + acceleration * step;
+		const theta = current.theta + omega * step;
+		if (!Number.isFinite(theta) || !Number.isFinite(omega)) return current;
+		return { ...current, theta, omega, t: current.t + step };
+	},
+	outputs: [
+		{ path: 'theta', type: 'number', summary: 'Angle from the downward vertical in radians.' },
+		{ path: 'omega', type: 'number', summary: 'Angular velocity.' },
+		{ path: 't', type: 'number', summary: 'Simulated time in seconds.' },
+		{ path: 'position', type: 'vec3', summary: 'Bob position relative to the pivot.' },
+		{ path: 'energy', type: 'number', summary: 'Total mechanical energy per unit mass.' }
+	],
+	read(state: FixturePendulumState, path: string): number | [number, number, number] {
+		const current = fixturePendulum(state);
+		switch (path) {
+			case 'theta':
+				return current.theta;
+			case 'omega':
+				return current.omega;
+			case 't':
+				return current.t;
+			case 'position':
+				return [current.length * Math.sin(current.theta), -current.length * Math.cos(current.theta), 0];
+			case 'energy':
+				return 0.5 * current.length * current.length * current.omega * current.omega +
+					current.gravity * current.length * (1 - Math.cos(current.theta));
+			default:
+				return Number.NaN;
+		}
+	}
+} as unknown as SimulationTypeDef<FixturePendulumState, Record<string, unknown>>;
+
+/** Minimal physics vocabulary for physics eval fixtures. */
+export function fixturePhysicsModule() {
+	return defineModule({
+		manifest: {
+			id: 'physics',
+			version: '0.1.0',
+			title: 'Physics (fixture)',
+			summary: 'Physics nodes used by the AI eval fixtures',
+			dependencies: { core: '^1.0.0' },
+			namespace: 'physics'
+		},
+		nodes: [
+			{
+				id: 'physics.wave',
+				title: 'Wave',
+				summary: 'Traveling sine wave in the XY plane.',
+				tags: ['physics', 'wave'],
+				animatable: ['props.amplitude', 'props.wavelength', 'props.frequency', 'props.phase'],
+				schema: z.strictObject({
+					amplitude: BindableNumberSchema.optional(),
+					wavelength: BindableNumberSchema.optional(),
+					frequency: BindableNumberSchema.optional(),
+					phase: BindableNumberSchema.optional(),
+					domain: z.tuple([BindableNumberSchema, BindableNumberSchema]).optional(),
+					samples: z.number().int().min(2).max(2048).optional(),
+					color: z.string().optional(),
+					lineWidth: z.number().positive().optional()
+				}) as unknown as NodeTypeDef['schema']
+			},
+			{
+				id: 'physics.pendulumView',
+				title: 'Pendulum view',
+				summary: 'Rod and bob driven by a physics.pendulum simulation.',
+				tags: ['physics', 'pendulum', 'simulation'],
+				schema: z.strictObject({
+					simulation: z.string().min(1).optional(),
+					pivot: BindableVec3Schema.optional(),
+					length: BindableNumberSchema.optional(),
+					bobRadius: z.number().positive().optional(),
+					rod: z.boolean().optional(),
+					rodColor: z.string().optional(),
+					bobColor: z.string().optional()
+				}) as unknown as NodeTypeDef['schema']
+			}
+		],
+		simulations: [fixturePendulumSimulation],
+		docs: {
+			'physics.wave':
+				'# physics.wave\nProps: amplitude, wavelength, frequency, phase, domain, samples, color, lineWidth. Traveling wave y = A sin(2*pi*(x/wavelength - frequency*t) + phase).',
+			'physics.pendulumView':
+				'# physics.pendulumView\nProps: simulation (default pendulum), pivot, length, bobRadius, rod, rodColor, bobColor. Rod, bob and pivot from the simulation theta output.',
+			'physics.pendulum':
+				'# physics.pendulum\nParams: length, gravity, damping, theta0, omega0. Outputs: theta, omega, t, position, energy.'
+		}
+	});
+}
+
 export function createFixtureRegistry(): ModuleRegistry {
 	return createRegistry([fixtureCoreModule()], FIXTURE_ENV);
 }
@@ -478,4 +627,9 @@ export function createFixtureRegistry(): ModuleRegistry {
 /** Fixture registry with the core and fixture math modules (for math fixtures). */
 export function createMathFixtureRegistry(): ModuleRegistry {
 	return createRegistry([fixtureCoreModule(), fixtureMathModule()], FIXTURE_ENV);
+}
+
+/** Fixture registry with the core and fixture physics modules (for physics fixtures). */
+export function createPhysicsFixtureRegistry(): ModuleRegistry {
+	return createRegistry([fixtureCoreModule(), fixturePhysicsModule()], FIXTURE_ENV);
 }

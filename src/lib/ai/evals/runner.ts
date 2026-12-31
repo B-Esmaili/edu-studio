@@ -14,6 +14,8 @@ import enVectorProjectionRaw from './fixtures/en-vector-projection.json?raw';
 import faVectorProjectionRaw from './fixtures/fa-vector-projection.json?raw';
 import enMathGraphMatrixRaw from './fixtures/en-math-graph-matrix.json?raw';
 import enOscillatorInteractiveRaw from './fixtures/en-oscillator-interactive.json?raw';
+import enPhysicsPendulumRaw from './fixtures/en-physics-pendulum.json?raw';
+import faPhysicsWavesRaw from './fixtures/fa-physics-waves.json?raw';
 import type { ModuleRequirement, SceneDocument } from '../../core/ir/types.ts';
 import type { ModuleRegistry } from '../../core/module/sdk.ts';
 import type { AiProvider, ModelEvent } from '../providers/provider.ts';
@@ -24,7 +26,8 @@ import { checkAssertion, type EvalAssertion } from './assertions.ts';
 import {
 	createBaseDocument,
 	createFixtureRegistry,
-	createMathFixtureRegistry
+	createMathFixtureRegistry,
+	createPhysicsFixtureRegistry
 } from './fixtureRegistry.ts';
 
 export interface EvalFixture {
@@ -54,7 +57,9 @@ export function loadEvalFixtures(): EvalFixture[] {
 		parseFixture(enVectorProjectionRaw),
 		parseFixture(faVectorProjectionRaw),
 		parseFixture(enMathGraphMatrixRaw),
-		parseFixture(enOscillatorInteractiveRaw)
+		parseFixture(enOscillatorInteractiveRaw),
+		parseFixture(enPhysicsPendulumRaw),
+		parseFixture(faPhysicsWavesRaw)
 	];
 }
 
@@ -93,8 +98,10 @@ export async function runEvalFixture(
 	options: EvalRunOptions = {}
 ): Promise<EvalResult> {
 	const usesMath = fixture.modules?.some((requirement) => requirement.id === 'math') === true;
+	const usesPhysics = fixture.modules?.some((requirement) => requirement.id === 'physics') === true;
 	const registry =
-		options.registry ?? (usesMath ? createMathFixtureRegistry() : createFixtureRegistry());
+		options.registry ??
+		(usesPhysics ? createPhysicsFixtureRegistry() : usesMath ? createMathFixtureRegistry() : createFixtureRegistry());
 	const baseDocument = createBaseDocument({ defaultLocale: fixture.locale });
 	const document =
 		options.document ??

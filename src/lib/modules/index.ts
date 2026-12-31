@@ -6,15 +6,26 @@ import type { DomainModule, ModuleRegistry, RegistryEnv } from '../core/module/s
 import type { SceneDocument } from '../core/ir/types.ts';
 import { coreModule, CORE_REGISTRY_ENV } from './core/index.ts';
 import { mathModule } from './math/index.ts';
+import { physicsModule } from './physics/index.ts';
 import { sampleModule } from './sample/index.ts';
 
 export { createOscillatorDemoDocument } from './core/example.ts';
 export { createVectorProjectionDocument } from './math/example.ts';
+export {
+	createCollisionDocument,
+	createFieldDocument,
+	createForcesDocument,
+	createKinematicsDocument,
+	createOpticsDocument,
+	createPendulumDocument,
+	createSpringDocument,
+	createWaveDocument
+} from './physics/example.ts';
 export { createSampleDocument } from './sample/index.ts';
 
 /** Domain modules registered in the app, in dependency order. */
 export function appModules(): DomainModule[] {
-	return [coreModule(), mathModule(), sampleModule()];
+	return [coreModule(), mathModule(), physicsModule(), sampleModule()];
 }
 
 export function createAppRegistry(env: RegistryEnv = CORE_REGISTRY_ENV): ModuleRegistry {
@@ -38,7 +49,7 @@ export function findExampleDocument(id: string): SceneDocument | undefined {
 
 let defaultRegistry: ModuleRegistry | null = null;
 
-/** Shared app registry (core, math and sample modules). */
+/** Shared app registry (core, math, physics and sample modules). */
 export function getAppRegistry(): ModuleRegistry {
 	if (!defaultRegistry) defaultRegistry = createAppRegistry();
 	return defaultRegistry;

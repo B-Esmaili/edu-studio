@@ -44,6 +44,11 @@ describe('module capability gates (SDK-002)', () => {
 		expect(ids.has('math.matMul')).toBe(true);
 		expect(ids.has('sample.marker')).toBe(true);
 		expect(ids.has('sample.twice')).toBe(true);
+		expect(ids.has('physics.kinematics')).toBe(true);
+		expect(ids.has('physics.spring')).toBe(true);
+		expect(ids.has('physics.pendulum')).toBe(true);
+		expect(ids.has('physics.collisions')).toBe(true);
+		expect(ids.has('physics.snell')).toBe(true);
 	});
 
 	it('has no docs entries for unknown capabilities', () => {
@@ -74,7 +79,7 @@ describe('module capability gates (SDK-002)', () => {
 		}));
 		const resolved = REGISTRY.resolve(requirements);
 		expect(resolved.issues).toEqual([]);
-		expect(resolved.order).toEqual(['core', 'math', 'sample']);
+		expect(resolved.order).toEqual(['core', 'math', 'physics', 'sample']);
 	});
 
 	it('lists every module capability in the descriptor and registry lookups', () => {
@@ -135,7 +140,7 @@ describe('module example gate (SDK-003)', () => {
 			}
 		}
 		expect(checked).toBe(declared);
-		expect(checked).toBe(8);
+		expect(checked).toBe(16);
 		expect(listed.size).toBe(declared);
 		expect(findExampleDocument('core.unknown-example')).toBeUndefined();
 	});

@@ -161,7 +161,7 @@ describe('sample module (SDK-004)', () => {
 
 	it('uses sample.twice and sample.marker in a scene made with the app registry', () => {
 		const registry = createAppRegistry();
-		expect(appModules().map((module) => module.manifest.id)).toEqual(['core', 'math', 'sample']);
+		expect(appModules().map((module) => module.manifest.id)).toEqual(['core', 'math', 'physics', 'sample']);
 		const document = {
 			...createSampleDocument(),
 			nodes: [

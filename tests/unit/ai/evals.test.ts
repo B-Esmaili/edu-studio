@@ -19,7 +19,7 @@ import {
 import type { SceneDocument } from '../../../src/lib/core/ir/types.ts';
 
 describe('AI evals', () => {
-	it('loads the 9 built-in fixtures', () => {
+	it('loads the 11 built-in fixtures', () => {
 		const fixtures = loadEvalFixtures();
 		expect(fixtures.map((fixture) => fixture.id)).toEqual([
 			'en-sphere-arrow',
@@ -30,7 +30,9 @@ describe('AI evals', () => {
 			'en-vector-projection',
 			'fa-vector-projection',
 			'en-math-graph-matrix',
-			'en-oscillator-interactive'
+			'en-oscillator-interactive',
+			'en-physics-pendulum',
+			'fa-physics-waves'
 		]);
 		for (const fixture of fixtures) {
 			expect(fixture.prompt.length).toBeGreaterThan(5);
@@ -41,7 +43,7 @@ describe('AI evals', () => {
 
 	it('passes all scripted fixtures', async () => {
 		const report = await runEvals();
-		expect(report.total).toBe(9);
+		expect(report.total).toBe(11);
 		expect(report.failed).toBe(0);
 		expect(report.ok).toBe(true);
 		expect(report.results.map((result) => result.fixtureId)).toEqual([
@@ -53,7 +55,9 @@ describe('AI evals', () => {
 			'en-vector-projection',
 			'fa-vector-projection',
 			'en-math-graph-matrix',
-			'en-oscillator-interactive'
+			'en-oscillator-interactive',
+			'en-physics-pendulum',
+			'fa-physics-waves'
 		]);
 		for (const result of report.results) {
 			expect(result.failures).toEqual([]);
@@ -270,6 +274,64 @@ describe('AI evals', () => {
 		// The default fixture-registry path also validates and compiles it.
 		const defaults = await runEvalFixture(fixture);
 		expect(defaults.failures).toEqual([]);
+	});
+
+	it('runs the physics fixtures against the real app registry', async () => {
+		const registry = createAppRegistry();
+		const modules = [
+			{ id: 'core', range: '^1.0.0' },
+			{ id: 'physics', range: '^0.1.0' }
+		];
+		const fixtures = loadEvalFixtures().filter((fixture) =>
+			['en-physics-pendulum', 'fa-physics-waves'].includes(fixture.id)
+		);
+		expect(fixtures).toHaveLength(2);
+		for (const fixture of fixtures) {
+			const document = {
+				...createBaseDocument({ defaultLocale: fixture.locale }),
+				modules
+			} as unknown as SceneDocument;
+			const result = await runEvalFixture(fixture, { registry, document });
+			expect(result.failures).toEqual([]);
+			const validation = validateDocument(result.result.document, { registry });
+			expect(validation.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+		}
+
+		const pendulum = await runEvalFixture(
+			fixtures.find((item) => item.id === 'en-physics-pendulum')!,
+			{
+				registry,
+				document: {
+					...createBaseDocument({ defaultLocale: 'en' }),
+					modules
+				} as unknown as SceneDocument
+			}
+		);
+		const rt = createSceneRuntime(pendulum.result.document, { registry });
+		const bobAt0 = rt.evaluate(0).items.find((item) => item.key === 'pendulum-view/bob')!;
+		const bobAt1 = rt.evaluate(1).items.find((item) => item.key === 'pendulum-view/bob')!;
+		expect(bobAt0.world[12]).toBeCloseTo(2 * Math.sin(0.9), 5);
+		expect(bobAt1.world[12]).not.toBeCloseTo(bobAt0.world[12], 3);
+		expect(rt.evaluate(0).sim.pendulum!.outputs.theta as number).toBeCloseTo(0.9, 6);
+		// The fixture registry path gives the same pendulum motion.
+		const defaults = await runEvalFixture(fixtures.find((item) => item.id === 'en-physics-pendulum')!);
+		expect(defaults.failures).toEqual([]);
+
+		const waves = await runEvalFixture(fixtures.find((item) => item.id === 'fa-physics-waves')!, {
+			registry,
+			document: {
+				...createBaseDocument({ defaultLocale: 'fa' }),
+				modules
+			} as unknown as SceneDocument
+		});
+		expect(waves.result.document.defaultLocale).toBe('fa');
+		const waveRt = createSceneRuntime(waves.result.document, { registry });
+		const faTexts = waveRt
+			.evaluate(1, undefined, { contentLocale: 'fa' })
+			.items.filter((item) => item.type === 'core.text');
+		const caption = faTexts.find((item) => item.text?.text === 'موج عبوری با دامنه فزاینده.');
+		expect(caption?.text?.lang).toBe('fa');
+		expect(caption?.text?.dir).toBe('rtl');
 	});
 
 	it('reports failed assertions with clear messages', async () => {

@@ -1,0 +1,69 @@
+{
+  "id": "en-physics-pendulum",
+  "title": "English: pendulum simulation with a pendulum view",
+  "locale": "en",
+  "modules": [
+    { "id": "core", "range": "^1.0.0" },
+    { "id": "physics", "range": "^0.1.0" }
+  ],
+  "prompt": "Add a physics.pendulum simulation with length 2, gravity 9.8 and starting angle 0.9, add a pendulum view with a pivot at (0, 2.4, 0), and add a short caption.",
+  "script": [
+    [
+      {
+        "type": "toolCall",
+        "id": "call_1",
+        "name": "apply_patch",
+        "arguments": {
+          "baseRevision": 1,
+          "ops": [
+            {
+              "op": "addSimulation",
+              "simulation": {
+                "id": "pendulum",
+                "type": "physics.pendulum",
+                "params": { "length": 2, "gravity": 9.8, "damping": 0, "theta0": 0.9, "omega0": 0 },
+                "dt": 0.008333333333333333,
+                "checkpointEvery": 120,
+                "maxSteps": 24000
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "pendulum-view",
+                "type": "physics.pendulumView",
+                "props": { "simulation": "pendulum", "pivot": [0, 2.4, 0], "length": 2, "bobRadius": 0.22 },
+                "material": { "color": "#60a5fa" }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "caption",
+                "type": "core.text",
+                "space": "screen",
+                "props": { "text": "A pendulum swings under gravity." }
+              }
+            }
+          ]
+        }
+      },
+      { "type": "done", "stopReason": "tool_calls" }
+    ],
+    [
+      { "type": "text", "delta": "I added the pendulum simulation, the pendulum view and a caption." },
+      { "type": "done", "stopReason": "stop" }
+    ]
+  ],
+  "assertions": [
+    { "type": "stopReason", "value": "final" },
+    { "type": "noErrorIssues" },
+    { "type": "nodeCount", "nodeType": "physics.pendulumView", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "core.text", "min": 1, "max": 1 },
+    { "type": "hasSimulation", "id": "pendulum", "simulationType": "physics.pendulum" },
+    { "type": "textContains", "locale": "en", "value": "A pendulum swings" },
+    { "type": "toolUsed", "name": "apply_patch" },
+    { "type": "maxTurns", "value": 2 },
+    { "type": "maxToolCalls", "value": 2 }
+  ]
+}

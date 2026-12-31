@@ -1,0 +1,87 @@
+{
+  "id": "fa-physics-waves",
+  "title": "Persian: traveling wave with an amplitude animation",
+  "locale": "fa",
+  "modules": [
+    { "id": "core", "range": "^1.0.0" },
+    { "id": "physics", "range": "^0.1.0" }
+  ],
+  "prompt": "یک موج عبوری با دامنه ۱٫۲ و طول موج ۲ بساز، دامنه را در ۲ ثانیه از ۰٫۴ تا ۱٫۲ تغییر بده و یک توضیح فارسی اضافه کن.",
+  "script": [
+    [
+      {
+        "type": "toolCall",
+        "id": "call_1",
+        "name": "apply_patch",
+        "arguments": {
+          "baseRevision": 1,
+          "ops": [
+            {
+              "op": "addNode",
+              "node": {
+                "id": "wave",
+                "type": "physics.wave",
+                "props": {
+                  "amplitude": 1.2,
+                  "wavelength": 2,
+                  "frequency": 0.5,
+                  "domain": [-3, 3],
+                  "samples": 96,
+                  "lineWidth": 3
+                },
+                "material": { "color": "#38bdf8" }
+              }
+            },
+            {
+              "op": "addAnimation",
+              "animation": {
+                "id": "wave-grow",
+                "target": "wave",
+                "kind": "keys",
+                "property": "props.amplitude",
+                "keys": [
+                  { "at": 0, "to": 0.4 },
+                  { "at": 1, "to": 1.2 }
+                ],
+                "start": 0,
+                "duration": 2
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "caption",
+                "type": "core.text",
+                "space": "screen",
+                "props": {
+                  "text": {
+                    "localized": {
+                      "en": { "text": "A traveling wave with growing amplitude." },
+                      "fa": { "text": "موج عبوری با دامنه فزاینده." }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      { "type": "done", "stopReason": "tool_calls" }
+    ],
+    [
+      { "type": "text", "delta": "موج عبوری، انیمیشن دامنه و توضیح فارسی را اضافه کردم." },
+      { "type": "done", "stopReason": "stop" }
+    ]
+  ],
+  "assertions": [
+    { "type": "stopReason", "value": "final" },
+    { "type": "noErrorIssues" },
+    { "type": "nodeCount", "nodeType": "physics.wave", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "core.text", "min": 1, "max": 1 },
+    { "type": "animationForNodeType", "nodeType": "physics.wave", "property": "props.amplitude" },
+    { "type": "textContains", "locale": "fa", "value": "موج عبوری" },
+    { "type": "toolUsed", "name": "apply_patch" },
+    { "type": "maxTurns", "value": 2 },
+    { "type": "maxToolCalls", "value": 2 }
+  ]
+}
