@@ -166,7 +166,7 @@ describe('tool server', () => {
 		const server = createToolServer({ document: createBaseDocument(), registry: registry() });
 		const all = await server.execute(call('discover_capabilities', {}));
 		expect(all.ok).toBe(true);
-		expect((all.entries as unknown[]).length).toBe(4);
+		expect((all.entries as unknown[]).length).toBe(5);
 		expect((all.modules as Array<{ id: string }>).map((m) => m.id)).toEqual(['core']);
 
 		const sphere = await server.execute(call('discover_capabilities', { query: 'sphere' }));

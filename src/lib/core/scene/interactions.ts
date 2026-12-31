@@ -107,6 +107,32 @@ export function findPointerInteraction(
 	);
 }
 
+export type PointerControl = 'drag' | 'click' | 'hover';
+
+/** Pointer-level interactions (`drag`, `click`, `hover`) that target a node, in document order. */
+export function pointerInteractions(
+	document: Pick<SceneDocument, 'interactions'>
+): InteractionSpec[] {
+	return document.interactions.filter(
+		(item) =>
+			item.target !== undefined &&
+			(item.control === 'drag' || item.control === 'click' || item.control === 'hover')
+	);
+}
+
+/** Highest-priority pointer control for a node: drag, then click, then hover. */
+export function pointerControlFor(
+	document: Pick<SceneDocument, 'interactions'>,
+	nodeId: string
+): PointerControl | null {
+	for (const control of ['drag', 'click', 'hover'] as const) {
+		if (document.interactions.some((item) => item.target === nodeId && item.control === control)) {
+			return control;
+		}
+	}
+	return null;
+}
+
 /** Node ids that pointer interactions target, for binder raycast filtering. */
 export function pointerTargetIds(
 	document: Pick<SceneDocument, 'interactions'>

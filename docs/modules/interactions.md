@@ -74,10 +74,19 @@ color input and action buttons. All UI text goes through `i18n.t` (keys
   interaction with a `number`/`vec3` parameter exists (default plane `xz`, through
   the picked target's world position). Moves apply the total delta from the drag
   start value so step snapping accumulates. A click without movement (under 4 px)
-  runs `click` actions. Entering a hover target runs its `hover` actions once and
-  highlights the target: `evaluateFrame` accepts `highlight` node ids, sets
+  runs `click` actions. Entering a hover target runs its `hover` actions once.
+- Pointer feedback: `pointerInteractions(document)` lists node-targeted `drag`,
+  `click` and `hover` interactions, and `pointerControlFor(document, nodeId)`
+  picks the cursor control by priority (`drag`, then `click`, then `hover`).
+  Every hovered target (including drag targets without a `hover` interaction) is
+  highlighted: `evaluateFrame` accepts `highlight` node ids, sets
   `item.highlight = 1` for the node and its derived items, and
-  `runtime.evaluate(t, params, { highlight })` passes it through.
+  `runtime.evaluate(t, params, { highlight })` passes it through. The studio shows
+  a grab cursor on drag targets, a grabbing cursor while dragging, and a pointer
+  cursor on click/hover targets. A `#pointer-hint` line below the canvas describes
+  the available pointer actions and names the hovered target's action and label
+  (for example "Drag to change Start position" or "Click: Hide box"); it is linked
+  to the canvas with `aria-describedby`.
 - Session state (`createInteractionSession`) holds `overrides` and `hiddenNodes`.
   `setSessionParameter`, `toggleSessionVisibility`, `sessionParameters`,
   `dragSessionParameter` are pure helpers. `applyInteractionAction(s)` returns
@@ -148,10 +157,11 @@ Interaction validation in `core/scene/validate.ts` now checks:
 
 ## Tests
 
-- `tests/unit/scene/interactionPhase9.test.ts` (24 tests): sanitizing/clamping,
+- `tests/unit/scene/interactionPhase9.test.ts` (25 tests): sanitizing/clamping,
   step snapping, runtime overrides, drag mapping, `buildControls`,
   control validation, session actions/effects, seek expressions, hidden node
-  evaluation, hover highlight, ray/plane helpers, `core.oscillator`
+  evaluation, hover highlight, ray/plane helpers, `pointerInteractions` and
+  `pointerControlFor` priority, `core.oscillator`
   registration/docs/outputs, deterministic stepping and seek, parameter-hash
   invalidation, reset, damping stability, parameter-driven simulation params
   and checkpoint invalidation, the oscillator demo example, and live playback
@@ -165,10 +175,29 @@ Interaction validation in `core/scene/validate.ts` now checks:
 - `tests/visual/studio.spec.ts` test "renders the interactive oscillator example
   in English and Persian": loads `core.oscillator-demo` in both languages and
   checks the controls, simulation motion, drag, visibility button and goldens.
+- `tests/visual/studio.spec.ts` test "highlights drag and click targets on hover
+  and explains them with a pointer hint": loads a scene with a click target and a
+  scene with a drag target; checks the default and hover hint text, the hover
+  highlight for both target kinds, the pointer/grab/grabbing cursors, and that a
+  canvas click runs its click action.
+- `src/lib/ai/evals/fixtures/en-oscillator-interactive.json` and
+  `tests/unit/ai/evals.test.ts`: the scripted AI fixture builds an interactive
+  oscillator from a blank scene with one `apply_patch` (two parameters, a
+  `core.oscillator` simulation with `$expr` bindings, slider, toggle, drag target
+  and reset button). It asserts the final document with `hasParameter`,
+  `hasInteraction` and `hasSimulation`, runs against the fixture registry and the
+  real app registry, and checks the controls, drag target, simulation motion,
+  parameter override and damping in the runtime.
+- `tests/visual/studio.spec.ts` test "AI builds an interactive oscillator scene
+  with parameters and interactions end to end": replays the fixture script through
+  the studio AI panel and mocked `/api/ai/chat` proxy on a blank scene; checks the
+  apply_patch tool log, scene nodes, diagnostics, controls panel, simulation
+  motion, slider override, hover hint and pointer drag in the canvas.
 
 ## Known limits
 
-- `click` runs its actions only; there is no click flash highlight.
+- `click` targets get the same hover highlight and hint as other pointer targets,
+  but there is no separate click flash animation after the click runs its actions.
 - Controls panel shows parameters and buttons; click/hover/drag interactions have
   no separate DOM control.
 - The step budget is the compile-time `maxSteps` check (`SIM_BUDGET_EXCEEDED`)

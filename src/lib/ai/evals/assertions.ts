@@ -11,6 +11,15 @@ export type EvalAssertion =
 	| { type: 'noErrorIssues' }
 	| { type: 'nodeCount'; nodeType: string; min?: number; max?: number }
 	| { type: 'animationForNodeType'; nodeType: string; property?: string }
+	| { type: 'hasParameter'; id: string; parameterType?: string }
+	| {
+			type: 'hasInteraction';
+			id: string;
+			control?: string;
+			target?: string;
+			parameter?: string;
+		}
+	| { type: 'hasSimulation'; id: string; simulationType: string }
 	| { type: 'textContains'; locale: string; value: string }
 	| { type: 'toolUsed'; name: string }
 	| { type: 'toolNotUsed'; name: string }
@@ -96,6 +105,42 @@ export function checkAssertion(assertion: EvalAssertion, context: AssertionConte
 						`expected an animation for node type ${assertion.nodeType}${
 							assertion.property ? ` on ${assertion.property}` : ''
 						}`
+					];
+		}
+		case 'hasParameter': {
+			const parameter = document.parameters.find((item) => item.id === assertion.id);
+			if (!parameter) return [`expected parameter ${assertion.id}`];
+			if (assertion.parameterType !== undefined && parameter.type !== assertion.parameterType) {
+				return [
+					`expected parameter ${assertion.id} type ${assertion.parameterType}, got ${parameter.type}`
+				];
+			}
+			return [];
+		}
+		case 'hasInteraction': {
+			const interaction = document.interactions.find((item) => item.id === assertion.id);
+			if (!interaction) return [`expected interaction ${assertion.id}`];
+			const mismatches: string[] = [];
+			if (assertion.control !== undefined && interaction.control !== assertion.control) {
+				mismatches.push(`control ${String(interaction.control)} != ${assertion.control}`);
+			}
+			if (assertion.target !== undefined && interaction.target !== assertion.target) {
+				mismatches.push(`target ${String(interaction.target)} != ${assertion.target}`);
+			}
+			if (assertion.parameter !== undefined && interaction.parameter !== assertion.parameter) {
+				mismatches.push(`parameter ${String(interaction.parameter)} != ${assertion.parameter}`);
+			}
+			return mismatches.length === 0
+				? []
+				: [`interaction ${assertion.id} mismatch: ${mismatches.join(', ')}`];
+		}
+		case 'hasSimulation': {
+			const simulation = document.simulations.find((item) => item.id === assertion.id);
+			if (!simulation) return [`expected simulation ${assertion.id}`];
+			return simulation.type === assertion.simulationType
+				? []
+				: [
+						`expected simulation ${assertion.id} type ${assertion.simulationType}, got ${simulation.type}`
 					];
 		}
 		case 'textContains': {

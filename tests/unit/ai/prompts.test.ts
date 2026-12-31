@@ -37,7 +37,7 @@ describe('prompts', () => {
 	it('builds a grouped capability index under the token budget', () => {
 		const registry = createFixtureRegistry();
 		const index = buildCapabilityIndex(registry);
-		expect(index.entryCount).toBe(4);
+		expect(index.entryCount).toBe(5);
 		expect(index.truncated).toBe(false);
 		expect(index.text).toContain('### core');
 		expect(index.text).toContain('### primitive');
@@ -51,7 +51,7 @@ describe('prompts', () => {
 	it('filters the index by module and caps entries', () => {
 		const registry = createFixtureRegistry();
 		const onlyCore = buildCapabilityIndex(registry, { modules: ['core'] });
-		expect(onlyCore.entryCount).toBe(2);
+		expect(onlyCore.entryCount).toBe(3);
 		expect(onlyCore.text).not.toContain('primitive.');
 		expect(onlyCore.text).not.toContain('### primitive');
 

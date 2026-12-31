@@ -13,6 +13,7 @@ import faMathCurvesRaw from './fixtures/fa-math-curves.json?raw';
 import enVectorProjectionRaw from './fixtures/en-vector-projection.json?raw';
 import faVectorProjectionRaw from './fixtures/fa-vector-projection.json?raw';
 import enMathGraphMatrixRaw from './fixtures/en-math-graph-matrix.json?raw';
+import enOscillatorInteractiveRaw from './fixtures/en-oscillator-interactive.json?raw';
 import type { ModuleRequirement, SceneDocument } from '../../core/ir/types.ts';
 import type { ModuleRegistry } from '../../core/module/sdk.ts';
 import type { AiProvider, ModelEvent } from '../providers/provider.ts';
@@ -52,7 +53,8 @@ export function loadEvalFixtures(): EvalFixture[] {
 		parseFixture(faMathCurvesRaw),
 		parseFixture(enVectorProjectionRaw),
 		parseFixture(faVectorProjectionRaw),
-		parseFixture(enMathGraphMatrixRaw)
+		parseFixture(enMathGraphMatrixRaw),
+		parseFixture(enOscillatorInteractiveRaw)
 	];
 }
 

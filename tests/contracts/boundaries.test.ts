@@ -64,10 +64,17 @@ const ZONES: ZoneRule[] = [
 		internal: ['core/module', 'core/ir', 'core/scene', 'core/util']
 	},
 	{ name: 'core/i18n', test: inFolder('core/i18n'), packages: [], internal: ['core/i18n', 'core/util', 'core/ir'] },
-	{ name: 'core/export', test: inFolder('core/export'), packages: [], internal: ['core/export', 'core/ir', 'core/util'] },
+	{ name: 'core/export', test: inFolder('core/export'), packages: [], internal: ['core/export', 'core/i18n', 'core/ir', 'core/util'] },
 	// New core services start strict. Widen the rules only with an ADR.
 	{ name: 'core (unlisted)', test: inFolder('core'), packages: [], internal: ['core'] },
 	{ name: 'modules', test: inFolder('modules'), packages: [], internal: ['modules', 'core'] },
+	// Export adapters may use mediabunny (EXPORT-001/003, ADR-012).
+	{
+		name: 'render/export',
+		test: inFolder('render/export'),
+		packages: ['three', 'mediabunny', 'svelte', '$app'],
+		internal: ['core', 'render']
+	},
 	{
 		name: 'render',
 		test: inFolder('render'),

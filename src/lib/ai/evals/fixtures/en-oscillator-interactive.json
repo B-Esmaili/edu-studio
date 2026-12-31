@@ -1,0 +1,184 @@
+{
+  "id": "en-oscillator-interactive",
+  "title": "English: interactive spring oscillator with parameters and interactions",
+  "locale": "en",
+  "prompt": "Build an interactive spring oscillator. Add a ball and an arrow for the spring, drive them with a core.oscillator simulation, add a Start position slider and a Damping toggle, let the user drag the ball to change the start position, add a Reset simulation button, and add a caption that tells the user to move the slider or drag the ball.",
+  "script": [
+    [
+      {
+        "type": "toolCall",
+        "id": "call_1",
+        "name": "apply_patch",
+        "arguments": {
+          "baseRevision": 1,
+          "ops": [
+            {
+              "op": "addParameter",
+              "parameter": {
+                "id": "start",
+                "type": "number",
+                "label": {
+                  "localized": {
+                    "en": { "text": "Start position" },
+                    "fa": { "text": "جایگاه آغازین" }
+                  }
+                },
+                "default": 1,
+                "min": -2,
+                "max": 2,
+                "step": 0.1
+              }
+            },
+            {
+              "op": "addParameter",
+              "parameter": {
+                "id": "damping",
+                "type": "boolean",
+                "label": {
+                  "localized": { "en": { "text": "Damping" }, "fa": { "text": "میرایی" } }
+                },
+                "default": false
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "caption",
+                "type": "core.text",
+                "space": "screen",
+                "props": {
+                  "text": {
+                    "localized": {
+                      "en": { "text": "Move the slider or drag the ball." },
+                      "fa": { "text": "لغزنده را حرکت دهید یا توپ را بکشید." }
+                    }
+                  },
+                  "typography": { "size": 22, "weight": 500 },
+                  "box": { "anchor": [0.06, 0.9] }
+                },
+                "material": { "color": "#cbd5e1" }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "spring",
+                "type": "primitive.arrow",
+                "props": {
+                  "from": [-2.6, 0, 0],
+                  "to": { "$sim": { "sim": "osc", "path": "position" } },
+                  "shaftRadius": 0.025,
+                  "headRadius": 0.08,
+                  "headLength": 0.18
+                },
+                "material": { "color": "#fbbf24" }
+              }
+            },
+            {
+              "op": "addNode",
+              "node": {
+                "id": "ball",
+                "type": "primitive.sphere",
+                "props": { "radius": 0.35 },
+                "transform": { "position": { "$sim": { "sim": "osc", "path": "position" } } },
+                "material": { "color": "#60a5fa" }
+              }
+            },
+            {
+              "op": "addSimulation",
+              "simulation": {
+                "id": "osc",
+                "type": "core.oscillator",
+                "params": {
+                  "k": 4,
+                  "mass": 1,
+                  "damping": { "$expr": "parameter.damping ? 0.6 : 0" },
+                  "x0": { "$expr": "parameter.start" },
+                  "v0": 0
+                },
+                "dt": 0.016666666666666666,
+                "checkpointEvery": 30,
+                "maxSteps": 600
+              }
+            },
+            {
+              "op": "addInteraction",
+              "interaction": {
+                "id": "start-slider",
+                "control": "slider",
+                "parameter": "start",
+                "label": {
+                  "localized": {
+                    "en": { "text": "Start position" },
+                    "fa": { "text": "جایگاه آغازین" }
+                  }
+                }
+              }
+            },
+            {
+              "op": "addInteraction",
+              "interaction": {
+                "id": "damping-toggle",
+                "control": "toggle",
+                "parameter": "damping",
+                "label": {
+                  "localized": { "en": { "text": "Damping" }, "fa": { "text": "میرایی" } }
+                }
+              }
+            },
+            {
+              "op": "addInteraction",
+              "interaction": {
+                "id": "drag-ball",
+                "control": "drag",
+                "target": "ball",
+                "parameter": "start",
+                "plane": "xy"
+              }
+            },
+            {
+              "op": "addInteraction",
+              "interaction": {
+                "id": "reset-button",
+                "control": "button",
+                "label": {
+                  "localized": {
+                    "en": { "text": "Reset simulation" },
+                    "fa": { "text": "بازنشانی شبیه‌سازی" }
+                  }
+                },
+                "actions": [{ "action": "resetSimulation", "sim": "osc" }]
+              }
+            }
+          ]
+        }
+      },
+      { "type": "done", "stopReason": "tool_calls" }
+    ],
+    [
+      {
+        "type": "text",
+        "delta": "I built an interactive spring oscillator with Start position and Damping parameters, a slider, a toggle, a drag target on the ball and a Reset simulation button."
+      },
+      { "type": "done", "stopReason": "stop" }
+    ]
+  ],
+  "assertions": [
+    { "type": "stopReason", "value": "final" },
+    { "type": "noErrorIssues" },
+    { "type": "nodeCount", "nodeType": "primitive.sphere", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "primitive.arrow", "min": 1, "max": 1 },
+    { "type": "nodeCount", "nodeType": "core.text", "min": 1, "max": 1 },
+    { "type": "hasParameter", "id": "start", "parameterType": "number" },
+    { "type": "hasParameter", "id": "damping", "parameterType": "boolean" },
+    { "type": "hasSimulation", "id": "osc", "simulationType": "core.oscillator" },
+    { "type": "hasInteraction", "id": "start-slider", "control": "slider", "parameter": "start" },
+    { "type": "hasInteraction", "id": "damping-toggle", "control": "toggle", "parameter": "damping" },
+    { "type": "hasInteraction", "id": "drag-ball", "control": "drag", "target": "ball", "parameter": "start" },
+    { "type": "hasInteraction", "id": "reset-button", "control": "button" },
+    { "type": "textContains", "locale": "en", "value": "Move the slider" },
+    { "type": "toolUsed", "name": "apply_patch" },
+    { "type": "maxTurns", "value": 2 },
+    { "type": "maxToolCalls", "value": 2 }
+  ]
+}

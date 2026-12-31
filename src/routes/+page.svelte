@@ -15,11 +15,14 @@
 	} from '#lib/core/animation/playback.ts';
 	import { untrack } from 'svelte';
 	import { formatNumber } from '#lib/core/i18n/format.ts';
-	import type { SceneDocument } from '#lib/core/ir/types.ts';
+	import type { InteractionSpec, SceneDocument } from '#lib/core/ir/types.ts';
+	import { resolveLocalizedText } from '#lib/core/scene/normalize.ts';
 	import {
 		applyInteractionActions,
 		createInteractionSession,
 		findPointerInteraction,
+		pointerControlFor,
+		pointerInteractions,
 		pointerTargetIds,
 		sessionParameters,
 		setSessionParameter,
@@ -40,6 +43,7 @@
 	import DiagnosticsList from '#lib/ui/DiagnosticsList.svelte';
 	import LanguageSwitch from '#lib/ui/LanguageSwitch.svelte';
 	import ControlsPanel from '#lib/ui/ControlsPanel.svelte';
+	import ExportDialog from '#lib/ui/ExportDialog.svelte';
 
 	const registry = getAppRegistry();
 	// Reuse geometry diagnostics across studio updates when specs and definitions do not change.
@@ -59,6 +63,7 @@
 	let loadError = $state('');
 	let sceneView: ReturnType<typeof SceneView> | undefined = $state();
 	let exampleId = $state('');
+	let exportOpen = $state(false);
 	const exampleGroups: Array<{ module: string; items: Array<{ id: string; title: string }> }> = [];
 	for (const example of registry.listExamples()) {
 		let group = exampleGroups.find((item) => item.module === example.module);
@@ -71,6 +76,7 @@
 	// Viewer-only interaction state: never written to the document (INTERACT-001/003).
 	let session = $state.raw<InteractionSessionState>(createInteractionSession());
 	let hoverId = $state<string | null>(null);
+	let dragging = $state(false);
 
 	const width = $derived(doc.settings.width ?? 1280);
 	const height = $derived(doc.settings.height ?? 720);
@@ -112,12 +118,68 @@
 	const parameterValues = $derived(sessionParameters(doc, session));
 	const hiddenNodes = $derived(session.hiddenNodes);
 	const pointerTargets = $derived(pointerTargetIds(doc));
-	const highlightNodes = $derived(
-		hoverId !== null &&
-			doc.interactions.some((interaction) => interaction.control === 'hover' && interaction.target === hoverId)
-			? [hoverId]
-			: []
-	);
+	const pointerEntries = $derived(pointerInteractions(doc));
+	const hoverControl = $derived(hoverId !== null ? pointerControlFor(doc, hoverId) : null);
+	// Any hovered pointer target is highlighted, so drag and click targets look interactive.
+	const highlightNodes = $derived(hoverId !== null ? [hoverId] : []);
+	const sceneHostClass = $derived.by(() => {
+		const classes = ['scene-host'];
+		if (hoverId !== null) classes.push('interactive');
+		if (hoverControl === 'drag') classes.push('can-drag');
+		if (dragging) classes.push('dragging');
+		return classes.join(' ');
+	});
+
+	function interactionLabel(interaction: InteractionSpec): string {
+		let label = interaction.label;
+		if (!label && interaction.parameter) {
+			const control = doc.interactions.find(
+				(item) =>
+					item.parameter === interaction.parameter &&
+					item.control !== 'drag' &&
+					item.control !== 'click' &&
+					item.control !== 'hover' &&
+					item.label !== undefined
+			);
+			const parameter = doc.parameters.find((item) => item.id === interaction.parameter);
+			label = control?.label ?? parameter?.label;
+		}
+		if (!label) return '';
+		return resolveLocalizedText(label, i18n.contentLocale, i18n.locale).text.trim();
+	}
+
+	// Discoverability hint: says what the canvas targets do, and updates on hover.
+	const pointerHint = $derived.by(() => {
+		const entries = pointerEntries;
+		if (entries.length === 0) return '';
+		if (hoverId !== null) {
+			const hovered = entries.find(
+				(item) => item.target === hoverId && item.control === hoverControl
+			);
+			if (hovered) {
+				const label = interactionLabel(hovered);
+				if (hovered.control === 'drag') {
+					return label
+						? i18n.t('studio.hintDragTarget', { label })
+						: i18n.t('studio.hintDrag');
+				}
+				if (hovered.control === 'click') {
+					return label
+						? i18n.t('studio.hintClickTarget', { label })
+						: i18n.t('studio.hintClick');
+				}
+				return label ? i18n.t('studio.hintHoverTarget', { label }) : i18n.t('studio.hintHover');
+			}
+		}
+		const drag = entries.some((item) => item.control === 'drag');
+		const click = entries.some((item) => item.control === 'click');
+		const hover = entries.some((item) => item.control === 'hover');
+		if (drag && click) return i18n.t('studio.hintDragClick');
+		if (drag) return i18n.t('studio.hintDrag');
+		if (click) return i18n.t('studio.hintClick');
+		if (hover) return i18n.t('studio.hintHover');
+		return i18n.t('studio.hintPointer');
+	});
 
 	// Wall-clock playback maps time to scene time through the pure playback
 	// controller (ANIM-007); paused/seeked renders one frame.
@@ -175,6 +237,7 @@
 	function resetSession(): void {
 		session = createInteractionSession();
 		hoverId = null;
+		dragging = false;
 		drag = null;
 		pointerDown = null;
 	}
@@ -222,6 +285,7 @@
 		if (event.button !== 0 || !sceneView || pointerTargets.length === 0) return;
 		const nodeId = sceneView.pickNode(event.clientX, event.clientY, pointerTargets);
 		pointerDown = { x: event.clientX, y: event.clientY, nodeId, moved: false };
+		hoverId = nodeId;
 		if (!nodeId) return;
 		const interaction = findPointerInteraction(doc, nodeId, ['drag']);
 		if (!interaction?.parameter) return;
@@ -246,6 +310,7 @@
 			startPoint: hit,
 			startValue: parameterValues[interaction.parameter]
 		};
+		dragging = true;
 		try {
 			event.currentTarget instanceof HTMLElement && event.currentTarget.setPointerCapture(event.pointerId);
 		} catch {
@@ -284,6 +349,7 @@
 	function onScenePointerUp(event: PointerEvent): void {
 		if (drag && event.pointerId === drag.pointerId) {
 			drag = null;
+			dragging = false;
 			pointerDown = null;
 			return;
 		}
@@ -297,12 +363,13 @@
 	}
 
 	function onScenePointerLeave(): void {
-		hoverId = null;
+		if (!drag) hoverId = null;
 		if (!drag) pointerDown = null;
 	}
 
 	function onScenePointerCancel(): void {
 		drag = null;
+		dragging = false;
 		pointerDown = null;
 		hoverId = null;
 	}
@@ -400,6 +467,7 @@
 					{/each}
 				</select>
 			</label>
+			<button type="button" onclick={() => (exportOpen = true)}>{i18n.t('export.button')}</button>
 			<button type="button" onclick={saveJson}>{i18n.t('studio.save')}</button>
 			<label class="file-button">
 				{i18n.t('studio.load')}
@@ -423,9 +491,10 @@
 		<section class="stage">
 			{#if runtime && fonts}
 				<div
-					class={`scene-host${hoverId !== null ? ' interactive' : ''}`}
+					class={sceneHostClass}
 					role="application"
 					aria-label={i18n.t('studio.previewAlt')}
+					aria-describedby={pointerHint ? 'pointer-hint' : undefined}
 					onpointerdown={onScenePointerDown}
 					onpointermove={onScenePointerMove}
 					onpointerup={onScenePointerUp}
@@ -448,6 +517,9 @@
 						onstats={onStats}
 					/>
 				</div>
+				{#if pointerHint}
+					<p class="pointer-hint" id="pointer-hint">{pointerHint}</p>
+				{/if}
 				<div class="controls" dir="ltr">
 					<button type="button" onclick={togglePlay}>
 						{playing ? i18n.t('studio.pause') : i18n.t('studio.play')}
@@ -528,6 +600,16 @@
 			</section>
 		</aside>
 	</main>
+	<ExportDialog
+		open={exportOpen}
+		runtime={runtime}
+		{fonts}
+		{registry}
+		contentLocale={i18n.contentLocale}
+		params={parameterValues}
+		hidden={hiddenNodes}
+		onclose={() => (exportOpen = false)}
+	/>
 </div>
 
 <style>
@@ -608,6 +690,20 @@
 	.scene-host.interactive {
 		cursor: pointer;
 		touch-action: none;
+	}
+
+	.scene-host.can-drag {
+		cursor: grab;
+	}
+
+	.scene-host.dragging {
+		cursor: grabbing;
+	}
+
+	.pointer-hint {
+		margin: 0;
+		font-size: 0.8rem;
+		color: #cbd5e1;
 	}
 
 	.controls {

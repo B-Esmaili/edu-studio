@@ -3,6 +3,8 @@
 // playback/scrub determinism, save/load round trip and language switching.
 
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { contentRatio, diffPixels } from '../helpers/pixelDiff.ts';
 import { createSlopeFieldDocument } from '../../src/lib/modules/math/example.ts';
 import { createDemoDocument, createOscillatorDemoDocument } from '../../src/lib/modules/core/index.ts';
@@ -219,6 +221,184 @@ test.describe('studio scene rendering', () => {
 		const preview = page.locator('.ai-panel img');
 		await expect(preview).toBeVisible();
 		expect(await preview.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+	});
+
+	test('AI builds an interactive oscillator scene with parameters and interactions end to end', async ({
+		page
+	}) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		const fixture = JSON.parse(
+			readFileSync(
+				join(process.cwd(), 'src', 'lib', 'ai', 'evals', 'fixtures', 'en-oscillator-interactive.json'),
+				'utf8'
+			)
+		) as {
+			prompt: string;
+			script: Array<
+				Array<
+					| { type: 'toolCall'; id: string; name: string; arguments: Record<string, unknown> }
+					| { type: 'text'; delta: string }
+					| { type: 'done'; stopReason: string }
+				>
+			>;
+		};
+		const firstTurn = fixture.script[0] ?? [];
+		const finalText = (fixture.script[1] ?? [])
+			.filter((event): event is { type: 'text'; delta: string } => event.type === 'text')
+			.map((event) => event.delta)
+			.join('');
+		expect(finalText.length).toBeGreaterThan(0);
+
+		// Replay the eval fixture script through the real browser tool loop and preview proxy.
+		await page.route('**/api/ai/chat', async (route) => {
+			const body = JSON.parse(route.request().postData() ?? '{}') as {
+				messages: Array<{ role: string; content?: string }>;
+			};
+			const toolCount = body.messages.filter((message) => message.role === 'tool').length;
+			const reply = (payload: Record<string, unknown>) =>
+				route.fulfill({
+					status: 200,
+					contentType: 'application/json',
+					body: JSON.stringify(payload)
+				});
+			if (toolCount === 0) {
+				const calls = firstTurn.filter(
+					(event): event is { type: 'toolCall'; id: string; name: string; arguments: Record<string, unknown> } =>
+						event.type === 'toolCall'
+				);
+				await reply({
+					choices: [
+						{
+							finish_reason: 'tool_calls',
+							message: {
+								content: null,
+								tool_calls: calls.map((call) => ({
+									id: call.id,
+									type: 'function',
+									function: { name: call.name, arguments: JSON.stringify(call.arguments) }
+								}))
+							}
+						}
+					]
+				});
+				return;
+			}
+			await reply({ choices: [{ finish_reason: 'stop', message: { content: finalText } }] });
+		});
+
+		await waitForStudio(page);
+		// The fixture patches a blank revision-1 scene, like the eval runner's base document.
+		const base = createDemoDocument();
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'blank.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(
+				JSON.stringify({
+					...base,
+					revision: 1,
+					defaultLocale: 'en',
+					settings: { ...base.settings, contentLocale: 'en' },
+					parameters: [],
+					nodes: [],
+					simulations: [],
+					animations: [],
+					interactions: [],
+					assets: []
+				}),
+				'utf8'
+			)
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: unknown[] } };
+				};
+				return win.__eduStudio?.getState().items.length === 0;
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+
+		await page.getByPlaceholder('Describe the scene you want…').fill(fixture.prompt);
+		await page.getByRole('button', { name: 'Send' }).click();
+		await expect(page.locator('.ai-panel .status')).toHaveText(finalText, { timeout: 30_000 });
+		await expect(page.locator('.ai-panel .log [data-tool="apply_patch"]')).toHaveAttribute(
+			'data-ok',
+			'true'
+		);
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return keys.includes('ball') && keys.includes('spring') && keys.includes('caption') && !keys.includes('cube');
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+		await expect(page.getByText('No diagnostics.')).toBeVisible();
+
+		// The new parameters and interactions drive the DOM controls panel.
+		await expect(page.getByRole('heading', { name: 'Controls' })).toBeVisible();
+		await expect(page.locator('#control-start')).toHaveValue('1');
+		await expect(page.locator('#control-damping')).not.toBeChecked();
+		const panel = page.locator('aside');
+		await expect(panel.getByRole('button', { name: 'Reset simulation', exact: true })).toBeVisible();
+		await expect(page.locator('#pointer-hint')).toHaveText(
+			'Drag the highlighted object on the canvas.'
+		);
+
+		// The core.oscillator simulation moves the ball; t = 0 and t = 1 differ.
+		const ballX = (items: StudioState['items']) => items.find((item) => item.key === 'ball')!.world[12];
+		expect(ballX((await getState(page, 0)).items)).toBeCloseTo(1, 4);
+		expect(ballX((await getState(page, 1)).items)).toBeCloseTo(Math.cos(2), 1);
+
+		// Slider override and canvas drag both change the shared Start position parameter.
+		await page.locator('#control-start').evaluate((element) => {
+			const input = element as HTMLInputElement;
+			input.value = '0';
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { renderAt: (time: number) => void; getState: () => { items: Array<{ key: string; world: number[] }> } };
+				};
+				win.__eduStudio?.renderAt(0);
+				const ball = win.__eduStudio?.getState().items.find((item) => item.key === 'ball');
+				return ball !== undefined && Math.abs(ball.world[12]) < 0.01;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		const canvas = page.locator('.scene-view canvas').first();
+		const box2d = await canvas.boundingBox();
+		expect(box2d).not.toBeNull();
+		const cx = box2d!.x + box2d!.width / 2;
+		const cy = box2d!.y + box2d!.height / 2;
+		await page.mouse.move(cx, cy);
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string; highlight?: number }> } };
+				};
+				const ball = win.__eduStudio?.getState().items.find((item) => item.key === 'ball');
+				return ball !== undefined && (ball.highlight ?? 0) >= 1;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		await expect(page.locator('#pointer-hint')).toHaveText('Drag to change Start position');
+		await page.mouse.down();
+		await page.mouse.move(cx + 14, cy, { steps: 4 });
+		await page.mouse.move(cx + 28, cy, { steps: 4 });
+		await page.mouse.up();
+		await expect(page.locator('#control-start')).not.toHaveValue('0');
+		const dragged = await getState(page, 0);
+		expect(ballX(dragged.items)).toBeGreaterThan(0.2);
+		expect(errors).toEqual([]);
 	});
 
 	test('renders a composed geometry scene (bevel extrude, helix tube, parametric surface, repeat grid, curve draw)', async ({
@@ -817,6 +997,221 @@ test.describe('studio scene rendering', () => {
 		expect(ball.world[13]).toBeGreaterThan(0.2);
 		await expect(slider).not.toHaveValue('0');
 		await 		expect(page.getByRole('heading', { name: 'Controls' })).toBeVisible();
+		expect(errors).toEqual([]);
+	});
+
+	test('highlights drag and click targets on hover and explains them with a pointer hint', async ({
+		page
+	}) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await waitForStudio(page);
+		const base = createDemoDocument();
+		const settings = { ...base.settings, contentLocale: 'en' };
+
+		// A click target with a label: hovering shows a pointer cursor and the action hint.
+		const clickScene = {
+			...base,
+			defaultLocale: 'en',
+			settings,
+			parameters: [],
+			nodes: [
+				{
+					id: 'button',
+					type: 'primitive.sphere',
+					props: { radius: 0.5 },
+					transform: { position: [0, 0, 0] },
+					material: { color: '#60a5fa' }
+				},
+				{
+					id: 'other',
+					type: 'primitive.box',
+					props: { size: [0.5, 0.5, 0.5] },
+					transform: { position: [2, 0, 0] },
+					material: { color: '#f472b6' }
+				}
+			],
+			simulations: [],
+			animations: [],
+			interactions: [
+				{
+					id: 'click-button',
+					control: 'click',
+					target: 'button',
+					label: {
+						localized: { en: { text: 'Hide box' }, fa: { text: 'پنهان کردن جعبه' } }
+					},
+					actions: [{ action: 'toggleVisibility', node: 'other' }]
+				}
+			]
+		};
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'click-target.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(clickScene), 'utf8')
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return keys.includes('button') && keys.includes('other') && !keys.includes('ball');
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+
+		const host = page.locator('.scene-host');
+		const hint = page.locator('#pointer-hint');
+		await expect(host).toHaveAttribute('aria-describedby', 'pointer-hint');
+		await expect(hint).toHaveText('Click the highlighted object on the canvas.');
+		const canvas = page.locator('.scene-view canvas').first();
+		const box2d = await canvas.boundingBox();
+		expect(box2d).not.toBeNull();
+		const cx = box2d!.x + box2d!.width / 2;
+		const cy = box2d!.y + box2d!.height / 2;
+		const cornerX = box2d!.x + 3;
+		const cornerY = box2d!.y + 3;
+
+		await page.mouse.move(cx, cy);
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => { items: Array<{ key: string; highlight?: number }> };
+					};
+				};
+				const button = win.__eduStudio?.getState().items.find((item) => item.key === 'button');
+				return button !== undefined && (button.highlight ?? 0) >= 1;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		await expect(host).toHaveClass(/interactive/);
+		expect(await host.evaluate((element) => getComputedStyle(element).cursor)).toBe('pointer');
+		await expect(hint).toHaveText('Click: Hide box');
+
+		// Clicking the highlighted target runs its click action.
+		await page.mouse.click(cx, cy);
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => { items: Array<{ key: string; visible: boolean }> };
+					};
+				};
+				const other = win.__eduStudio?.getState().items.find((item) => item.key === 'other');
+				return other !== undefined && other.visible === false;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		await page.mouse.move(cornerX, cornerY);
+		await expect(hint).toHaveText('Click the highlighted object on the canvas.');
+
+		// A drag target without a hover interaction still gets a hover highlight, a grab
+		// cursor and a label hint. The ball starts at the origin so the canvas centre hits it.
+		const dragScene = {
+			...base,
+			defaultLocale: 'en',
+			settings,
+			parameters: [
+				{
+					id: 'h',
+					type: 'number',
+					label: { localized: { en: { text: 'Height' }, fa: { text: 'ارتفاع' } } },
+					default: 0,
+					min: 0,
+					max: 4,
+					step: 0.5
+				}
+			],
+			nodes: [
+				{
+					id: 'ball',
+					type: 'primitive.sphere',
+					props: { radius: 0.5 },
+					transform: { position: { $expr: 'vec(0, parameter.h, 0)' } },
+					material: { color: '#60a5fa' }
+				}
+			],
+			simulations: [],
+			animations: [],
+			interactions: [
+				{
+					id: 'height',
+					control: 'slider',
+					parameter: 'h',
+					label: { localized: { en: { text: 'Ball height' }, fa: { text: 'بلندی توپ' } } }
+				},
+				{
+					id: 'drag-ball',
+					control: 'drag',
+					target: 'ball',
+					parameter: 'h',
+					plane: 'xy'
+				}
+			]
+		};
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'drag-target.eduscene.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(dragScene), 'utf8')
+		});
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: { getState: () => { items: Array<{ key: string }> } };
+				};
+				const keys = win.__eduStudio?.getState().items.map((item) => item.key) ?? [];
+				return keys.includes('ball') && !keys.includes('button') && !keys.includes('other');
+			},
+			undefined,
+			{ timeout: 15_000 }
+		);
+		await expect(hint).toHaveText('Drag the highlighted object on the canvas.');
+
+		await page.mouse.move(cx, cy);
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => { items: Array<{ key: string; highlight?: number }> };
+					};
+				};
+				const ball = win.__eduStudio?.getState().items.find((item) => item.key === 'ball');
+				return ball !== undefined && (ball.highlight ?? 0) >= 1;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		await expect(host).toHaveClass(/can-drag/);
+		expect(await host.evaluate((element) => getComputedStyle(element).cursor)).toBe('grab');
+		await expect(hint).toHaveText('Drag to change Ball height');
+
+		await page.mouse.down();
+		await expect(host).toHaveClass(/dragging/);
+		expect(await host.evaluate((element) => getComputedStyle(element).cursor)).toBe('grabbing');
+		await page.mouse.up();
+		await expect(host).not.toHaveClass(/dragging/);
+
+		await page.mouse.move(cornerX, cornerY);
+		await page.waitForFunction(
+			() => {
+				const win = window as unknown as {
+					__eduStudio?: {
+						getState: () => { items: Array<{ key: string; highlight?: number }> };
+					};
+				};
+				const ball = win.__eduStudio?.getState().items.find((item) => item.key === 'ball');
+				return ball !== undefined && (ball.highlight ?? 0) === 0;
+			},
+			undefined,
+			{ timeout: 5_000 }
+		);
+		await expect(host).not.toHaveClass(/interactive/);
+		await expect(hint).toHaveText('Drag the highlighted object on the canvas.');
 		expect(errors).toEqual([]);
 	});
 

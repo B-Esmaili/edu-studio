@@ -27,6 +27,8 @@ import {
 	createInteractionSession,
 	dragSessionParameter,
 	findPointerInteraction,
+	pointerControlFor,
+	pointerInteractions,
 	pointerTargetIds,
 	sessionParameters,
 	setSessionParameter,
@@ -593,5 +595,36 @@ describe('parameter-driven simulation and interactive demo (P9 exit criteria)', 
 		expect(live.evaluate(0.5).sim.osc).toEqual(fresh.evaluate(0.5).sim.osc);
 		live.resetSimulations('osc');
 		expect(live.evaluate(0.5).sim.osc).toEqual(fresh.evaluate(0.5).sim.osc);
+	});
+});
+
+describe('pointer hover feedback helpers', () => {
+	it('lists node-targeted pointer interactions and picks a control by priority', () => {
+		const doc = {
+			interactions: [
+				{ id: 'height', control: 'slider', parameter: 'h' },
+				{ id: 'play', control: 'button', actions: [{ action: 'play' }] },
+				{ id: 'drag-ball', control: 'drag', target: 'ball', parameter: 'h' },
+				{ id: 'click-ball', control: 'click', target: 'ball', actions: [{ action: 'pause' }] },
+				{ id: 'hover-box', control: 'hover', target: 'box' }
+			]
+		} as unknown as Pick<SceneDocument, 'interactions'>;
+		expect(pointerInteractions(doc).map((item) => item.id)).toEqual([
+			'drag-ball',
+			'click-ball',
+			'hover-box'
+		]);
+		// A node with both drag and click reports drag first; hover is the fallback.
+		expect(pointerControlFor(doc, 'ball')).toBe('drag');
+		expect(pointerControlFor(doc, 'box')).toBe('hover');
+		expect(pointerControlFor(doc, 'missing')).toBeNull();
+		const clickOnly = {
+			interactions: [{ id: 'click-ball', control: 'click', target: 'ball' }]
+		} as unknown as Pick<SceneDocument, 'interactions'>;
+		expect(pointerControlFor(clickOnly, 'ball')).toBe('click');
+		// The registered oscillator demo exposes its ball as a drag target only.
+		const oscillator = createOscillatorDemoDocument();
+		expect(pointerInteractions(oscillator).map((item) => item.control)).toEqual(['drag']);
+		expect(pointerControlFor(oscillator, 'ball')).toBe('drag');
 	});
 });

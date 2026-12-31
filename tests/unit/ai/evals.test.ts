@@ -11,10 +11,15 @@ import { createBaseDocument } from '../../../src/lib/ai/evals/fixtureRegistry.ts
 import { createAppRegistry } from '../../../src/lib/modules/index.ts';
 import { validateDocument } from '../../../src/lib/core/scene/validate.ts';
 import { createSceneRuntime } from '../../../src/lib/core/scene/runtime.ts';
+import {
+	buildControls,
+	pointerControlFor,
+	pointerTargetIds
+} from '../../../src/lib/core/scene/interactions.ts';
 import type { SceneDocument } from '../../../src/lib/core/ir/types.ts';
 
 describe('AI evals', () => {
-	it('loads the 8 built-in fixtures', () => {
+	it('loads the 9 built-in fixtures', () => {
 		const fixtures = loadEvalFixtures();
 		expect(fixtures.map((fixture) => fixture.id)).toEqual([
 			'en-sphere-arrow',
@@ -24,7 +29,8 @@ describe('AI evals', () => {
 			'fa-math-curves',
 			'en-vector-projection',
 			'fa-vector-projection',
-			'en-math-graph-matrix'
+			'en-math-graph-matrix',
+			'en-oscillator-interactive'
 		]);
 		for (const fixture of fixtures) {
 			expect(fixture.prompt.length).toBeGreaterThan(5);
@@ -35,7 +41,7 @@ describe('AI evals', () => {
 
 	it('passes all scripted fixtures', async () => {
 		const report = await runEvals();
-		expect(report.total).toBe(8);
+		expect(report.total).toBe(9);
 		expect(report.failed).toBe(0);
 		expect(report.ok).toBe(true);
 		expect(report.results.map((result) => result.fixtureId)).toEqual([
@@ -46,7 +52,8 @@ describe('AI evals', () => {
 			'fa-math-curves',
 			'en-vector-projection',
 			'fa-vector-projection',
-			'en-math-graph-matrix'
+			'en-math-graph-matrix',
+			'en-oscillator-interactive'
 		]);
 		for (const result of report.results) {
 			expect(result.failures).toEqual([]);
@@ -218,6 +225,53 @@ describe('AI evals', () => {
 		);
 	});
 
+	it('runs the interactive oscillator fixture with parameters and interactions', async () => {
+		const registry = createAppRegistry();
+		const fixture = loadEvalFixtures().find((item) => item.id === 'en-oscillator-interactive')!;
+		const result = await runEvalFixture(fixture, {
+			registry,
+			document: {
+				...createBaseDocument({ defaultLocale: 'en' }),
+				modules: [{ id: 'core', range: '^1.0.0' }]
+			} as unknown as SceneDocument
+		});
+		expect(result.failures).toEqual([]);
+		expect(result.result.text).toContain('interactive spring oscillator');
+		const document = result.result.document;
+		const validation = validateDocument(document, { registry });
+		expect(validation.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+		expect(document.parameters.map((parameter) => `${parameter.id}:${parameter.type}`)).toEqual([
+			'start:number',
+			'damping:boolean'
+		]);
+		expect(buildControls(document).map((control) => `${control.kind}:${control.id}`)).toEqual([
+			'slider:start',
+			'toggle:damping',
+			'button:reset-button'
+		]);
+		expect(pointerControlFor(document, 'ball')).toBe('drag');
+		expect(pointerTargetIds(document)).toEqual(['ball']);
+
+		// The simulation parses the $expr bindings and moves the ball along x.
+		const rt = createSceneRuntime(document, { registry });
+		const ballX = (frame: ReturnType<typeof rt.evaluate>) =>
+			frame.items.find((item) => item.key === 'ball')!.world[12];
+		expect(ballX(rt.evaluate(0))).toBeCloseTo(1, 5);
+		expect(ballX(rt.evaluate(1))).toBeCloseTo(Math.cos(2), 1);
+		// A document parameter override drives x0 and invalidates the cache.
+		expect(ballX(rt.evaluate(1, { start: 0 }))).toBeCloseTo(0, 5);
+		// Damping drains energy at late time.
+		const damped = rt.evaluate(2, { damping: true });
+		const undamped = rt.evaluate(2);
+		expect(damped.sim.osc!.outputs.energy as number).toBeLessThan(
+			undamped.sim.osc!.outputs.energy as number
+		);
+
+		// The default fixture-registry path also validates and compiles it.
+		const defaults = await runEvalFixture(fixture);
+		expect(defaults.failures).toEqual([]);
+	});
+
 	it('reports failed assertions with clear messages', async () => {
 		const fixtures = loadEvalFixtures();
 		const fixture = fixtures.find((item) => item.id === 'en-sphere-arrow')!;
@@ -234,5 +288,20 @@ describe('AI evals', () => {
 		expect(missingTool.length).toBe(1);
 		const stop = checkAssertion({ type: 'stopReason', value: 'budget' }, { result: result.result });
 		expect(stop).toEqual(['expected stopReason budget, got final']);
+		const missingParameter = checkAssertion(
+			{ type: 'hasParameter', id: 'start', parameterType: 'number' },
+			{ result: result.result }
+		);
+		expect(missingParameter).toEqual(['expected parameter start']);
+		const missingSimulation = checkAssertion(
+			{ type: 'hasSimulation', id: 'osc', simulationType: 'core.oscillator' },
+			{ result: result.result }
+		);
+		expect(missingSimulation).toEqual(['expected simulation osc']);
+		const missingInteraction = checkAssertion(
+			{ type: 'hasInteraction', id: 'drag-ball', control: 'drag' },
+			{ result: result.result }
+		);
+		expect(missingInteraction).toEqual(['expected interaction drag-ball']);
 	});
 });

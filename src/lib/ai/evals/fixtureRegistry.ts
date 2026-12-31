@@ -14,9 +14,112 @@ import {
 } from '../../core/ir/schema.ts';
 import type { SceneDocument } from '../../core/ir/types.ts';
 import { createRegistry } from '../../core/module/registry.ts';
-import { defineModule, type ModuleRegistry, type NodeTypeDef } from '../../core/module/sdk.ts';
+import {
+	defineModule,
+	type ModuleRegistry,
+	type NodeTypeDef,
+	type SimulationTypeDef
+} from '../../core/module/sdk.ts';
 
 export const FIXTURE_ENV = { engineVersion: '0.0.1', irVersion: 1 } as const;
+
+// Minimal fixture copy of the core.oscillator simulation so eval fixtures that
+// use parameters and interactions run against the fixture registry too. The
+// evals test also runs them against the real app registry.
+const fixtureOscillatorParamsSchema = z.strictObject({
+	k: z.number().positive().optional(),
+	mass: z.number().positive().optional(),
+	damping: z.number().nonnegative().optional(),
+	x0: z.number().optional(),
+	v0: z.number().optional()
+});
+
+interface FixtureOscillatorState extends Record<string, unknown> {
+	x: number;
+	v: number;
+	t: number;
+	k: number;
+	mass: number;
+	damping: number;
+}
+
+function fixtureNumber(value: unknown, fallback: number): number {
+	return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function fixtureOscillator(state: FixtureOscillatorState) {
+	return {
+		x: fixtureNumber(state.x, 1),
+		v: fixtureNumber(state.v, 0),
+		t: fixtureNumber(state.t, 0),
+		k: fixtureNumber(state.k, 4),
+		mass: fixtureNumber(state.mass, 1),
+		damping: fixtureNumber(state.damping, 0)
+	};
+}
+
+const fixtureOscillatorSimulation = {
+	id: 'core.oscillator',
+	title: 'Spring oscillator',
+	titleFa: 'نوسان‌گر فنر',
+	summary: 'Mass-spring-damper oscillator with fixed-step semi-implicit Euler.',
+	tags: ['simulation', 'oscillator', 'spring', 'physics'],
+	paramsSchema: fixtureOscillatorParamsSchema as unknown as SimulationTypeDef<
+		FixtureOscillatorState,
+		Record<string, unknown>
+	>['paramsSchema'],
+	defaultDt: 1 / 120,
+	create(params: Record<string, unknown>, _seed: number): FixtureOscillatorState {
+		return {
+			x: fixtureNumber(params.x0, 1),
+			v: fixtureNumber(params.v0, 0),
+			t: 0,
+			k: Math.max(1e-6, fixtureNumber(params.k, 4)),
+			mass: Math.max(1e-6, fixtureNumber(params.mass, 1)),
+			damping: Math.max(0, fixtureNumber(params.damping, 0))
+		};
+	},
+	step(
+		state: FixtureOscillatorState,
+		params: Record<string, unknown>,
+		dt: number
+	): FixtureOscillatorState {
+		const current = fixtureOscillator(state);
+		const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+		const k = Math.max(1e-6, fixtureNumber(params.k, 4));
+		const mass = Math.max(1e-6, fixtureNumber(params.mass, 1));
+		const damping = Math.max(0, fixtureNumber(params.damping, 0));
+		const acceleration = (-k * current.x - damping * current.v) / mass;
+		const v = current.v + acceleration * step;
+		const x = current.x + v * step;
+		if (!Number.isFinite(x) || !Number.isFinite(v)) return current;
+		return { x, v, t: current.t + step, k, mass, damping };
+	},
+	outputs: [
+		{ path: 'x', type: 'number', summary: 'Position along the spring axis.' },
+		{ path: 'v', type: 'number', summary: 'Velocity along the spring axis.' },
+		{ path: 't', type: 'number', summary: 'Simulated time in seconds.' },
+		{ path: 'position', type: 'vec3', summary: 'State position [x, 0, 0].' },
+		{ path: 'energy', type: 'number', summary: 'Total energy.' }
+	],
+	read(state: FixtureOscillatorState, path: string): number | [number, number, number] {
+		const current = fixtureOscillator(state);
+		switch (path) {
+			case 'x':
+				return current.x;
+			case 'v':
+				return current.v;
+			case 't':
+				return current.t;
+			case 'position':
+				return [current.x, 0, 0];
+			case 'energy':
+				return 0.5 * current.k * current.x * current.x + 0.5 * current.mass * current.v * current.v;
+			default:
+				return Number.NaN;
+		}
+	}
+} as unknown as SimulationTypeDef<FixtureOscillatorState, Record<string, unknown>>;
 
 const coreTextSchema = z.strictObject({
 	text: LocalizedTextSchema,
@@ -29,9 +132,12 @@ const primitiveSphereSchema = z.strictObject({
 });
 
 const primitiveArrowSchema = z.strictObject({
-	from: Vec3Schema,
-	to: Vec3Schema,
-	thickness: z.number().positive().optional()
+	from: BindableVec3Schema,
+	to: BindableVec3Schema,
+	thickness: z.number().positive().optional(),
+	shaftRadius: z.number().positive().optional(),
+	headRadius: z.number().positive().optional(),
+	headLength: z.number().positive().optional()
 });
 
 /** Empty valid scene document used by evals and session tests. */
@@ -144,12 +250,15 @@ export function fixtureCoreModule() {
 				} as unknown as SceneDocument
 			}
 		],
+		simulations: [fixtureOscillatorSimulation],
 		docs: {
 			'core.group': '# Group\nContainer node. Children move with the group transform.',
 			'core.text': '# Text\nProps: text (string or localized text), typography, box.',
 			'primitive.sphere': '# Sphere\nProps: radius. Animatable paths: transform, material.color.',
 			'primitive.arrow':
-				'# Arrow\nProps: from, to, thickness. Animatable paths: props.from, props.to.'
+				'# Arrow\nProps: from, to, thickness. Animatable paths: props.from, props.to.',
+			'core.oscillator':
+				'# core.oscillator\nParams: k, mass, damping, x0, v0; values may be { "$expr": "..." } bindings. Outputs: x, v, t, position, energy.'
 		}
 	});
 }

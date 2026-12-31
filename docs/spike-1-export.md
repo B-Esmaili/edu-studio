@@ -2,8 +2,9 @@
 
 Date: 2026-12-24 (decode check added 2026-12-25)
 Package: `mediabunny@1.66.8` (added to `dependencies`)
-Spike page: `src/routes/spike-export/+page.svelte` (temporary; remove when EXPORT-002/003 land)
-Automated check: `bun run test:visual -- export-spike` (`tests/visual/export-spike.spec.ts`)
+Spike page: `src/routes/spike-export/+page.svelte` (removed in Phase 10, 2026-12-30, when EXPORT-002/003 landed)
+Automated check: `tests/visual/export-spike.spec.ts` (removed with the page; replaced by `tests/visual/export.spec.ts`)
+Superseded by: `docs/modules/export.md` (Phase 10 pipeline, dialog and tests)
 
 ## Question
 
@@ -56,7 +57,7 @@ const blob = new Blob([buffer], { type: format === 'mp4' ? 'video/mp4' : 'video/
 - Headless Edge `158.0.0.0` (`HeadlessChrome/158.0.0.0`, Windows) driven through the Chrome DevTools Protocol (spike) and Playwright (`channel: 'msedge'`, flags `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`).
 - Flags: `--headless=new --disable-gpu --enable-unsafe-swiftshader` (software WebCodecs).
 - `typeof VideoEncoder === 'undefined'` is false, `typeof OffscreenCanvas === 'undefined'` is false.
-- No ffmpeg/ffprobe on this machine. Independent decode is done with mediabunny's own decoder (see below), not with ffmpeg.
+- No ffmpeg/ffprobe were on PATH during the spike. Independent decode was done with mediabunny's own decoder (see below). In Phase 10 the Freebuff runtime provides ffmpeg/ffprobe 6.1.1; `tests/visual/export.spec.ts` now runs independent ffprobe/ffmpeg checks when they are on PATH.
 
 ## Results
 
@@ -115,4 +116,4 @@ All 4/4 cases encode and decode back with the right frame count and duration. Th
 ## Status
 
 - EXPORT-001 acceptance: at least one MP4 path works in the pinned Chromium (yes), fallback list documented (MP4 H.264 -> WebM VP9 -> future MediaRecorder/PNG), API signatures recorded (above), independent decode/frame-count/duration check passes for MP4 H.264 and WebM VP9 in headless Edge (above).
-- Open: ffmpeg CLI is not installed on this machine, so decode verification with ffmpeg/ffprobe was not run; no real non-headless browser run with hardware encoders was run. Frame counts and durations were verified by decoding with mediabunny in the same browser, which is an independent decode step but uses the same library family as the muxer.
+- Phase 10 closed the ffmpeg item: `tests/visual/export.spec.ts` decodes the exported MP4 and WebM with ffprobe/ffmpeg 6.1.1 (codec, resolution, fps, frame count, duration, full decode, frame compare at 2.0 s) and skips those checks with a test annotation when ffmpeg is not on PATH. Frame counts and durations are also verified with mediabunny in the browser. Open: no real non-headless browser run with hardware encoders.
